@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import '../auth.dart';
 import '../core.dart';
 import '../ui.dart';
+import 'menu_scan.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.onGo});
@@ -151,6 +152,12 @@ class _HomeState extends PollState<Home> {
                       ]),
                     ),
                   ),
+              ]),
+              const SizedBox(height: 16),
+              CardBox(children: [
+                Text(t('📷 مسح المنيو'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(t('صوّر المنيو الورقي ونقرأ الأصناف والأسعار تلقائياً، وتراجعها قبل الحفظ.'), style: const TextStyle(color: C.muted, fontSize: 13)),
+                Btn(t('مسح المنيو'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MenuScanScreen()))),
               ]),
               const SizedBox(height: 24),
               const LanguageSwitch(),

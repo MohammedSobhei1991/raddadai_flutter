@@ -88,6 +88,35 @@ Future<Map<String, dynamic>> api(String path, {String method = 'GET', Object? bo
   return json is Map<String, dynamic> ? json : {};
 }
 
+/// رفع ملفات (multipart) إلى [path]؛ يعيد JSON الاستجابة أو يرمي ApiError.
+Future<Map<String, dynamic>> apiUpload(String path, String field, List<String> filePaths) async {
+  final req = http.MultipartRequest('POST', Uri.parse(apiUrl + path))
+    ..headers.addAll({'Accept': 'application/json', ...authHeaders()});
+  for (final f in filePaths) {
+    req.files.add(await http.MultipartFile.fromPath('$field[]', f));
+  }
+  http.Response res;
+  try {
+    res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 150)));
+  } catch (_) {
+    throw ApiError(t('تعذر الاتصال بالخادم. تحقق من الإنترنت ومن عنوان الخادم.'), 0);
+  }
+  if (res.statusCode == 401 && _token != null) onUnauthorized?.call();
+  dynamic json;
+  try {
+    json = jsonDecode(utf8.decode(res.bodyBytes));
+  } catch (_) {}
+  if (res.statusCode >= 400) {
+    String? first;
+    if (json is Map && json['errors'] is Map && (json['errors'] as Map).isNotEmpty) {
+      final v = (json['errors'] as Map).values.first;
+      if (v is List && v.isNotEmpty) first = '${v.first}';
+    }
+    throw ApiError(first ?? (json is Map ? json['message'] as String? : null) ?? t('حدث خطأ غير متوقع.'), res.statusCode);
+  }
+  return json is Map<String, dynamic> ? json : {};
+}
+
 // ---------- ألوان وتنسيق ----------
 class C {
   static const primary = Color(0xFF059669), primaryDark = Color(0xFF047857), bg = Color(0xFFF8FAFC);
