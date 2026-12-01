@@ -5,6 +5,8 @@ import '../auth.dart';
 import '../core.dart';
 import '../ui.dart';
 import 'menu_scan.dart';
+import 'products.dart';
+import 'rejection_reasons.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.onGo});
@@ -152,6 +154,18 @@ class _HomeState extends PollState<Home> {
                       ]),
                     ),
                   ),
+              ]),
+              const SizedBox(height: 16),
+              CardBox(children: [
+                Text(t('🍽️ المنتجات'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(t('إذا نفد صنف أخفِه بضغطة فلا يطلبه العملاء، وأعده متوفراً متى شئت.'), style: const TextStyle(color: C.muted, fontSize: 13)),
+                Btn(t('نفد الصنف / المنتجات'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProductsScreen()))),
+              ]),
+              const SizedBox(height: 16),
+              CardBox(children: [
+                Text(t('🚫 أسباب رفض الطلب'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(t('حدّد أسباب الرفض الخاصة بمطعمك لتختار منها من قائمة منسدلة عند رفض طلب.'), style: const TextStyle(color: C.muted, fontSize: 13)),
+                Btn(t('إدارة الأسباب'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RejectionReasonsScreen()))),
               ]),
               const SizedBox(height: 16),
               CardBox(children: [

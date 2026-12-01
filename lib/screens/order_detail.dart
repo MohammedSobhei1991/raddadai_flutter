@@ -18,6 +18,9 @@ class _OrderScreenState extends PollState<OrderScreen> {
   bool notifyCustomer = true, paying = false, deciding = false;
   String? saving;
   final reason = TextEditingController();
+  static const otherReason = '__other__';
+  List<String> reasonOptions = [];
+  String? reasonChoice;
 
   @override
   Duration get every => const Duration(seconds: 15);
@@ -26,6 +29,15 @@ class _OrderScreenState extends PollState<OrderScreen> {
   Future<void> load() async {
     final r = await api('/orders/${widget.id}');
     safeSet(() => order = r['data'] as J);
+    if (reasonOptions.isEmpty && (r['data'] as J)['status'] == 'pending') loadReasons();
+  }
+
+  // أسباب الرفض الخاصة بالمطعم (أو الافتراضية)
+  Future<void> loadReasons() async {
+    try {
+      final res = await api('/rejection-reasons');
+      safeSet(() => reasonOptions = [for (final x in (res['reasons'] as List)) '${(x as Map)['text']}']);
+    } catch (_) {}
   }
 
   Future<void> call(String path, Object body, void Function(bool) busy) async {
@@ -43,7 +55,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
   }
 
   void update(String status) {
-    run() => call('/orders/${widget.id}/status', {'status': status, 'notify': notifyCustomer, if (status == 'rejected') 'rejection_reason': reason.text}, (b) => safeSet(() => saving = b ? status : null));
+    run() => call('/orders/${widget.id}/status', {'status': status, 'notify': notifyCustomer, if (status == 'rejected') 'rejection_reason': reasonChoice == otherReason ? reason.text : (reasonChoice ?? '')}, (b) => safeSet(() => saving = b ? status : null));
     if (status == 'rejected') {
       confirmAction(context, t('رفض الطلب؟'), t('سيُبلَّغ العميل إذا كان الإشعار مفعلاً.'), t('رفض'), run, destructive: true);
     } else {
@@ -152,7 +164,18 @@ class _OrderScreenState extends PollState<OrderScreen> {
               Expanded(child: Btn(t('رفض'), saving != null ? null : () => update('rejected'), color: C.danger, loading: saving == 'rejected')),
             ]),
             if (o['awaiting_online_payment'] == true) Text(t('💳 بانتظار الدفع الإلكتروني: يصبح القبول متاحاً بعد أن يدفع العميل عبر لحظة.'), style: const TextStyle(color: Color(0xFFB45309))),
-            TextField(controller: reason, maxLength: 255, decoration: inputDeco(hint: t('سبب الرفض (اختياري، يصل للعميل)'))),
+            DropdownButtonFormField<String>(
+              value: reasonChoice,
+              isExpanded: true,
+              decoration: inputDeco(hint: t('سبب الرفض (اختياري، يصل للعميل)')),
+              items: [
+                DropdownMenuItem(value: '', child: Text(t('— بدون سبب —'), style: const TextStyle(color: C.muted))),
+                for (final x in reasonOptions) DropdownMenuItem(value: x, child: Text(x, overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(value: otherReason, child: Text(t('سبب آخر (أكتبه)…'))),
+              ],
+              onChanged: (v) => setState(() => reasonChoice = v),
+            ),
+            if (reasonChoice == otherReason) TextField(controller: reason, maxLength: 255, decoration: inputDeco(hint: t('اكتب السبب'))),
           ],
           if (status == 'accepted') Btn(fulfil == 'pickup' ? t('تم التسليم') : t('تم التوصيل'), saving != null ? null : () => update('delivered'), loading: saving == 'delivered'),
           if (finished) ...[
