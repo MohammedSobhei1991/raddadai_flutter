@@ -14,6 +14,10 @@ class Auth extends ChangeNotifier {
 
   Future<void> init() async {
     onUnauthorized = () => clear();
+    // لغة الجهاز تتغير أثناء التشغيل: نخبر الباك إند لتأتي رسائله (مثل «تم تحديث حالة الطلب») بنفس اللغة
+    l10n.addListener(() {
+      if (user != null && followDevice) _syncLocale();
+    });
     final savedLocale = await storage.read(key: 'app_locale');
     await l10n.apply(savedLocale, save: false);
     final saved = await storage.read(key: 'auth_token');
@@ -40,6 +44,7 @@ class Auth extends ChangeNotifier {
     await l10n.apply(me['locale'] as String?);
     user = me;
     notifyListeners();
+    if (followDevice && me['locale'] != l10n.locale) _syncLocale();
     PushService.register();
   }
 
@@ -64,6 +69,13 @@ class Auth extends ChangeNotifier {
   Future<void> refreshUser() async {
     user = (await api('/me'))['user'] as J;
     notifyListeners();
+  }
+
+  /// يحفظ لغة الجهاز في حساب التاجر (تتجاهل الفشل، مثلاً إن لم يفعّل الباك إند هذه اللغة بعد).
+  Future<void> _syncLocale() async {
+    try {
+      await api('/me/locale', method: 'PATCH', body: {'locale': l10n.locale});
+    } catch (_) {}
   }
 
   Future<void> chooseLocale(String locale) async {

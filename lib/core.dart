@@ -246,7 +246,7 @@ Future<void> notify(BuildContext context, String title, [String? message]) => sh
       builder: (c) => AlertDialog(
         title: Text(title),
         content: message == null ? null : Text(message),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text('OK'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(MaterialLocalizations.of(c).okButtonLabel))],
       ),
     );
 
