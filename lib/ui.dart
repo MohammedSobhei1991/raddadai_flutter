@@ -91,8 +91,8 @@ class Chips<V> extends StatelessWidget {
 class LanguageSwitch extends StatelessWidget {
   const LanguageSwitch({super.key});
   @override
-  Widget build(BuildContext context) => arabicOnly ? const SizedBox.shrink() : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (final (v, label) in [('ar', 'العربية'), ('tr', 'Türkçe')])
+  Widget build(BuildContext context) => followDevice ? const SizedBox.shrink() : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        for (final (v, label) in [('ar', 'العربية'), ('tr', 'Türkçe'), ('en', 'English')])
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3),
             child: GestureDetector(

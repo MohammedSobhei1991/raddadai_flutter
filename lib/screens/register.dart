@@ -4,7 +4,7 @@ import '../auth.dart';
 import '../core.dart';
 import '../ui.dart';
 
-String _local(J item) => (l10n.locale == 'tr' && item['label_tr'] != null ? item['label_tr'] : item['label']) as String;
+String _local(J item) => (l10n.locale != 'ar' && item['label_${l10n.locale}'] != null ? item['label_${l10n.locale}'] : item['label']) as String;
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});

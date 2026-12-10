@@ -10,6 +10,7 @@ import 'ui.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  l10n.watch();
   await PushService.init();
   auth.init();
   runApp(const RaddadApp());
@@ -25,7 +26,7 @@ class RaddadApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           title: 'رداد - المطعم',
           locale: Locale(l10n.locale),
-          supportedLocales: const [Locale('ar'), Locale('tr')],
+          supportedLocales: const [Locale('ar'), Locale('tr'), Locale('en')],
           localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
           theme: ThemeData(
             useMaterial3: true,

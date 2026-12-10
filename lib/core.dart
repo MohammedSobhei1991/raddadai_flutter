@@ -5,28 +5,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import 'i18n_en.dart';
 import 'i18n_tr.dart';
 
 // ---------- i18n (النص العربي هو المفتاح) ----------
-/// مؤقتاً: التطبيق بالعربية فقط (يُخفي مبدّل اللغة ويتجاهل لغة الحساب/المحفوظة). غيّرها إلى false لإعادة التركية.
-const arabicOnly = true;
+/// اللغة تتبع لغة الجهاز (عربي/تركي/إنجليزي، وأي لغة أخرى → إنجليزي) وتتغير فور تغييرها من إعدادات الجهاز.
+/// غيّرها إلى false للسماح باختيار اللغة يدوياً من مبدّل اللغة (وتُحفظ لغة الحساب).
+const followDevice = true;
 
-class L10n extends ChangeNotifier {
-  String locale = 'ar';
+const supportedLangs = ['ar', 'tr', 'en'];
+
+String deviceLang() {
+  final code = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
+  return supportedLangs.contains(code) ? code : 'en';
+}
+
+class L10n extends ChangeNotifier with WidgetsBindingObserver {
+  String locale = deviceLang();
   bool get rtl => locale == 'ar';
 
+  /// يبدأ مراقبة تغيير لغة الجهاز (يُستدعى بعد WidgetsFlutterBinding.ensureInitialized).
+  void watch() {
+    locale = deviceLang();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (followDevice) apply(deviceLang(), save: false);
+  }
+
   String t(String text, [Map<String, Object>? params]) {
-    var out = locale == 'tr' ? (trStrings[text] ?? text) : text;
+    var out = switch (locale) { 'tr' => trStrings[text] ?? text, 'en' => enStrings[text] ?? text, _ => text };
     params?.forEach((k, v) => out = out.replaceAll('{$k}', '$v'));
     return out;
   }
 
   Future<void> apply(String? value, {bool save = true}) async {
-    if (value != 'ar' && value != 'tr') return;
-    if (arabicOnly && value != 'ar') return;
+    if (value == null || !supportedLangs.contains(value)) return;
+    // مع اتباع لغة الجهاز نتجاهل اللغة المحفوظة ولغة الحساب، ولا نقبل إلا لغة الجهاز نفسها
+    if (followDevice && value != deviceLang()) return;
     if (value == locale) return;
-    locale = value!;
-    if (save) await storage.write(key: 'app_locale', value: value);
+    locale = value;
+    if (save && !followDevice) await storage.write(key: 'app_locale', value: value);
     notifyListeners();
   }
 }
