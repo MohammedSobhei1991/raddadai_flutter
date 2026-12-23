@@ -1,0 +1,198 @@
+name: Release iOS
+
+# Manual only: Actions -> Release iOS -> Run workflow.
+# Builds the iPhone app and uploads it to TestFlight.
+#
+# No certificates or Mac needed: the App Store Connect API key signs with
+# Apple's cloud-managed distribution certificate. Repository secrets:
+#   ASC_KEY_ID      Key ID of a Team Key with the Admin role
+#   ASC_ISSUER_ID   Issuer ID shown above the keys list
+#   ASC_KEY_P8      Full text of the downloaded AuthKey_XXXX.p8 file
+#   APPLE_TEAM_ID   10-character Team ID (developer.apple.com -> Membership)
+# Without them the run only checks that the app compiles for iPhone.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (e.g. 1.0.0)
+        type: string
+        required: true
+        default: 1.0.0
+      build_number:
+        description: Build number (leave empty to use the current date and time)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ios
+
+env:
+  FLUTTER_VERSION: 3.47.1
+  BUNDLE_ID: com.raddad.restaurant
+
+jobs:
+  ios:
+    name: iOS build
+    # App Store Connect only accepts recent SDKs; this image ships Xcode 26.
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs and secrets
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          version="$(echo "$VERSION" | xargs)"
+          build_number="$(echo "$BUILD_NUMBER" | xargs)"
+          build_number="${build_number:-$(date -u +%y%m%d%H%M)}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like 1.0.0 (got '$version')."
+            exit 1
+          fi
+          if ! [[ "$build_number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Build number must be a positive whole number (got '$build_number')."
+            exit 1
+          fi
+
+          missing=""
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -z "$missing" ]; then
+            signed=true
+          elif [ "$missing" = " ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID" ]; then
+            signed=false
+            echo "::warning::Apple secrets are not set: compile check only, nothing is sent to TestFlight."
+          else
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+
+          {
+            echo "version=$version"
+            echo "build_number=$build_number"
+            echo "signed=$signed"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Raddad Merchant iOS $version (build $build_number)" >> "$GITHUB_STEP_SUMMARY"
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # Unsigned on purpose: signing while archiving would create a new
+      # development certificate on every run. Signing happens on export.
+      - name: Build archive
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          BUILD_NUMBER: ${{ steps.check.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          flutter build ipa --release --no-codesign \
+            --build-name="$VERSION" --build-number="$BUILD_NUMBER"
+          app=build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+          test -f "$app/new_order.wav" || { echo "::error::new_order.wav is missing from the app."; exit 1; }
+          test -f "$app/GoogleService-Info.plist" || { echo "::error::GoogleService-Info.plist is missing from the app."; exit 1; }
+
+      - name: Sign with the App Store profile
+        if: steps.check.outputs.signed == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/private_keys"
+          key="$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+
+          # The unsigned archive carries no entitlements, and export only keeps
+          # what it finds there. An ad-hoc signature hands them over.
+          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements \
+            build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$RUNNER_TEMP/ExportOptions.plist"
+
+          xcodebuild -exportArchive \
+            -archivePath build/ios/archive/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      # A build without this entitlement installs fine but never gets a push.
+      - name: Check bundle ID and push entitlement
+        if: steps.check.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/check"
+          unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/check"
+          app="$RUNNER_TEMP/check/Payload/Runner.app"
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          push="$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RUNNER_TEMP/entitlements.plist" 2>/dev/null || true)"
+          bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          echo "bundle=$bundle push=$push"
+          [ "$bundle" = "$BUNDLE_ID" ] || { echo "::error::Unexpected bundle ID $bundle."; exit 1; }
+          if [ "$push" != production ]; then
+            echo "::error::Push is not enabled in the signed app. Turn on Push Notifications for $BUNDLE_ID at developer.apple.com -> Identifiers, then run again."
+            exit 1
+          fi
+
+      - name: Upload to TestFlight
+        if: steps.check.outputs.signed == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          # Same archive and options as the checked export, sent to Apple.
+          plutil -replace destination -string upload "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath build/ios/archive/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/upload" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded. It appears in TestFlight once Apple finishes processing it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up secrets
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/private_keys"
