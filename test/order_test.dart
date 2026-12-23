@@ -1,3 +1,4 @@
+// ignore_for_file: depend_on_referenced_packages
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +8,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 import 'package:raddad_merchant/auth.dart';
 import 'package:raddad_merchant/core.dart';
 import 'package:raddad_merchant/i18n_en.dart';
@@ -35,6 +38,12 @@ final client = MockClient((r) async {
   final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as J;
   if (r.method != 'GET') sent.add((path, body));
   if (path.startsWith('/rejection-reasons')) return reply({'custom': true, 'max': 30, 'reasons': reasons});
+  if (path == '/drivers') return reply({'data': [{'id': 3, 'name': 'أحمد السائق', 'phone': '0599123456'}, {'id': 4, 'name': 'خالد', 'phone': '0599222333'}]});
+  if (path.endsWith('/driver')) {
+    final id = body['driver_id'];
+    order = {...order, 'can_send_out': true, 'out_for_delivery_at': null, 'driver': id == null ? null : {'id': id, 'name': 'أحمد السائق', 'phone': '0599123456'}, 'driver_link': id == null ? null : {'url': 'https://raddadai.com/d/abc', 'whatsapp': 'https://wa.me/970599123456?text=x'}};
+  }
+  if (path.endsWith('/out')) order = {...order, 'can_send_out': false, 'out_for_delivery_at': '2026-12-23T10:00:00Z'};
   if (path == '/orders') return reply({'data': [order], 'counts': {}});
   return reply({'data': order, 'message': 'تم الحفظ'});
 });
@@ -71,6 +80,18 @@ Future<void> tapText(WidgetTester tester, String text) async {
 const shots = String.fromEnvironment('SHOTS');
 Future<void> shot(WidgetTester tester, String name) async {
   if (shots.isNotEmpty) await expectLater(find.byType(MaterialApp), matchesGoldenFile(Uri.file('$shots/$name.png')));
+}
+
+class FakeLauncher extends UrlLauncherPlatform {
+  FakeLauncher(this.onLaunch);
+  final void Function(String) onLaunch;
+  @override
+  LinkDelegate? get linkDelegate => null;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    onLaunch(url);
+    return true;
+  }
 }
 
 void main() {
@@ -160,6 +181,48 @@ void main() {
     await settle(tester);
     expect(sent.single.$1, '/orders/7/status');
     expect(sent.single.$2['rejection_reason'], reasons[1]['text']);
+  });
+
+  for (final lang in ['ar', 'tr']) {
+    screenTest('إسناد المندوب وإرسال رابطه ثم الخروج للتوصيل ($lang)', (tester) async {
+      String? opened, copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      UrlLauncherPlatform.instance = FakeLauncher((u) => opened = u);
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'Clipboard.setData') copied = (c.arguments as Map)['text'] as String;
+        return null;
+      });
+      order = baseOrder({'payment_method': 'cash', 'payment_status': 'unpaid', 'can_confirm_payment': false, 'can_send_out': true, 'out_for_delivery_at': null, 'driver': null, 'driver_link': null});
+      await show(tester, const OrderScreen(id: 7), lang: lang);
+      expect(find.text(t('إرسال الرابط على واتساب')), findsNothing);
+      await tester.tap(find.byType(DropdownButtonFormField<int?>));
+      await settle(tester);
+      await tester.tap(find.textContaining('أحمد السائق').last);
+      await settle(tester);
+      await tapText(tester, t('حفظ الإسناد'));
+      expect(sent.single.$1, '/orders/7/driver');
+      expect(sent.single.$2, {'driver_id': 3});
+      await tapText(tester, MaterialLocalizations.of(tester.element(find.byType(AlertDialog))).okButtonLabel);
+      await shot(tester, 'driver_$lang');
+      await tapText(tester, t('إرسال الرابط على واتساب'));
+      expect(opened, startsWith('https://wa.me/970599123456'));
+      await tapText(tester, t('نسخ رابط المندوب'));
+      expect(copied, 'https://raddadai.com/d/abc');
+      await tester.pump(const Duration(seconds: 3));
+      await tapText(tester, t('خرج للتوصيل'));
+      expect(sent.last.$1, '/orders/7/out');
+      expect(find.text(t('في الطريق')), findsOneWidget);
+      expect(find.text(t('خرج للتوصيل')), findsNothing);
+    });
+  }
+
+  screenTest('لا إسناد للاستلام ولا مع خادم قديم', (tester) async {
+    order = baseOrder({'fulfillment': 'pickup', 'can_send_out': false, 'driver': null});
+    await show(tester, const OrderScreen(id: 7));
+    expect(find.text('🛵 مندوب التوصيل'), findsNothing);
+    order = baseOrder();
+    await show(tester, const OrderScreen(key: ValueKey('old'), id: 7));
+    expect(find.text('🛵 مندوب التوصيل'), findsNothing);
   });
 
   test('كل نصوص التطبيق مترجمة للتركية والإنجليزية', () {

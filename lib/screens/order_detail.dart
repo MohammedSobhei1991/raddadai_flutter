@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
@@ -32,6 +31,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
   Future<void> load() async {
     final r = await api('/orders/${widget.id}');
     safeSet(() => order = r['data'] as J);
+    syncDriver();
     loadProof();
     if (reasonOptions.isEmpty && (r['data'] as J)['status'] == 'pending') loadReasons();
   }
@@ -61,6 +61,68 @@ class _OrderScreenState extends PollState<OrderScreen> {
     });
   }
 
+  // المندوبون لقائمة الإسناد؛ اختيار لم يُحفظ لا يضيع مع التحديث الدوري
+  List<J>? drivers;
+  int? driverChoice, savedDriver;
+  bool assigning = false, copied = false;
+
+  bool get canAssign => order?.containsKey('can_send_out') == true && order?['fulfillment'] == 'delivery' && ['pending', 'accepted'].contains(order?['status']);
+
+  void syncDriver() {
+    final id = (order?['driver'] as J?)?['id'] as int?;
+    if (id != savedDriver) safeSet(() => driverChoice = savedDriver = id);
+    if (drivers == null && canAssign) loadDrivers();
+  }
+
+  Future<void> loadDrivers() async {
+    try {
+      final res = await api('/drivers');
+      safeSet(() => drivers = (res['data'] as List).cast<J>());
+    } catch (_) {}
+  }
+
+  Future<void> copyLink(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    safeSet(() => copied = true);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    safeSet(() => copied = false);
+  }
+
+  Widget driverCard(J o) {
+    final d = o['driver'] as J?, link = o['driver_link'] as J?;
+    // مندوب أُوقف بعد إسناده يبقى ظاهراً في القائمة
+    final options = [...?drivers, if (d != null && !(drivers ?? []).any((x) => x['id'] == d['id'])) d];
+    return CardBox(gap: 10, children: [
+      Text(t('🛵 مندوب التوصيل'), style: const TextStyle(fontWeight: FontWeight.w700)),
+      if (!canAssign)
+        Text(d == null ? '—' : '${d['name']} · ${ltr('${d['phone']}')}')
+      else if (drivers == null && d == null)
+        Text(t('جارٍ التحميل…'), style: const TextStyle(color: C.muted))
+      else if (options.isEmpty)
+        Text(t('لا يوجد مندوبون. أضفهم من لوحة المتجر على الموقع.'), style: const TextStyle(color: C.muted))
+      else ...[
+        DropdownButtonFormField<int?>(
+          value: driverChoice,
+          isExpanded: true,
+          decoration: inputDeco(),
+          items: [
+            DropdownMenuItem(value: null, child: Text(t('بلا مندوب'), style: const TextStyle(color: C.muted))),
+            for (final x in options) DropdownMenuItem(value: x['id'] as int, child: Text('${x['name']} · ${ltr('${x['phone']}')}', overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) => setState(() => driverChoice = v),
+        ),
+        if (driverChoice != savedDriver || d == null)
+          Btn(t('حفظ الإسناد'), assigning || driverChoice == savedDriver ? null : () => call('/orders/${widget.id}/driver', {'driver_id': driverChoice}, (b) => safeSet(() => assigning = b)), loading: assigning)
+        else if (link != null) ...[
+          Text(t('أرسل الرابط للمندوب: يرى العنوان والمبلغ، ويسجّل خروجه وتسليمه بنفسه.'), style: const TextStyle(color: C.muted, fontSize: 13)),
+          if (link['whatsapp'] != null) Btn(t('إرسال الرابط على واتساب'), () => openLink('${link['whatsapp']}', t('تعذر فتح واتساب.'))),
+          Btn(copied ? t('تم النسخ ✓') : t('نسخ رابط المندوب'), () => copyLink('${link['url']}'), outline: true),
+        ],
+      ],
+      if (o['out_for_delivery_at'] != null) Text(t('خرج للتوصيل في {time}', {'time': dateTime(o['out_for_delivery_at'])}), style: const TextStyle(color: C.muted, fontSize: 13)),
+    ]);
+  }
+
   // أسباب الرفض الخاصة بالمطعم (أو الافتراضية)
   Future<void> loadReasons() async {
     try {
@@ -74,6 +136,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
     try {
       final r = await api(path, method: 'PATCH', body: body);
       safeSet(() => order = r['data'] as J);
+      syncDriver();
       if (mounted) notify(context, t('تم'), r['message'] as String?);
     } on ApiError catch (e) {
       if (mounted) notify(context, t('خطأ'), e.message);
@@ -189,7 +252,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text(dateTime(o['created_at']), style: const TextStyle(color: C.muted)),
-          Badge2(orderTone(status, fulfil)),
+          Badge2(orderTone(status, fulfil, out: o['out_for_delivery_at'] != null)),
         ]),
         const SizedBox(height: 14),
         CardBox(gap: 10, children: [
@@ -216,6 +279,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
           if (o['conversation_id'] != null)
             Btn(t('فتح المحادثة'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationScreen(id: o['conversation_id'] as int))), outline: true),
         ]),
+        if (canAssign || o['driver'] != null) ...[const SizedBox(height: 14), driverCard(o)],
         const SizedBox(height: 14),
         paymentCard(o, cur),
         if (o['cancel_requested'] == true) ...[
@@ -254,7 +318,9 @@ class _OrderScreenState extends PollState<OrderScreen> {
             ),
             if (reasonChoice == otherReason) TextField(controller: reason, maxLength: 255, decoration: inputDeco(hint: t('اكتب السبب'))),
           ],
-          if (status == 'accepted') Btn(isDelivery(fulfil) ? t('تم التوصيل') : t('تم التسليم'), saving != null ? null : () => update('delivered'), loading: saving == 'delivered'),
+          if (o['can_send_out'] == true)
+            Btn(t('خرج للتوصيل'), saving != null ? null : () => call('/orders/${widget.id}/out', {'notify': notifyCustomer}, (b) => safeSet(() => saving = b ? 'out' : null)), loading: saving == 'out'),
+          if (status == 'accepted') Btn(isDelivery(fulfil) ? t('تم التوصيل') : t('تم التسليم'), saving != null ? null : () => update('delivered'), loading: saving == 'delivered', outline: o['can_send_out'] == true),
           if (finished) ...[
             Text(t('الطلب منتهٍ، ولا يمكن تغيير حالته.'), style: const TextStyle(color: C.muted)),
             if (o['rejection_reason'] != null) Text(t('سبب الرفض: {reason}', {'reason': '${o['rejection_reason']}'}), style: const TextStyle(color: C.muted)),

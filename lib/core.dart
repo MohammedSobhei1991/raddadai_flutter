@@ -162,7 +162,9 @@ class Tone {
   final Color bg, fg;
 }
 
-Tone orderTone(String status, String fulfillment) {
+Tone orderTone(String status, String fulfillment, {bool out = false}) {
+  // خرج للتوصيل: الحالة في الخادم تبقى accepted
+  if (status == 'accepted' && out) return Tone(t('في الطريق'), const Color(0xFFEDE9FE), const Color(0xFF5B21B6));
   switch (status) {
     case 'pending':
       return Tone(t('بانتظار القبول'), const Color(0xFFFEF3C7), const Color(0xFF92400E));

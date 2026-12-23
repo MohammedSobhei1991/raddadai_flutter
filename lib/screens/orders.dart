@@ -77,7 +77,7 @@ class _OrdersTabState extends PollState<OrdersTab> {
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(money(n(o['total']), auth.currency), style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
-                  Badge2(orderTone('${o['status']}', '${o['fulfillment']}')),
+                  Badge2(orderTone('${o['status']}', '${o['fulfillment']}', out: o['out_for_delivery_at'] != null)),
                   // وصل ينتظر التحقق: أهم ما يحتاج المتجر رؤيته من القائمة
                   if (o['payment_status'] == 'proof_sent' && o['can_confirm_payment'] == true) ...[const SizedBox(height: 4), Badge2(Tone(t('🧾 وصل للمراجعة'), const Color(0xFFE0F2FE), const Color(0xFF075985)))],
                   if (o['cancel_requested'] == true) ...[const SizedBox(height: 4), Badge2(Tone(t('⚠️ طلب إلغاء'), const Color(0xFFFEF3C7), const Color(0xFF92400E)))],
