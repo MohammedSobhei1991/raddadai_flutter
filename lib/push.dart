@@ -8,10 +8,13 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'auth.dart';
 import 'core.dart';
+import 'order_alert.dart';
 import 'screens/conversation_detail.dart';
 import 'screens/order_detail.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
+
+enum PushProblem { setup, denied, token }
 
 /// إشعارات FCM (Firebase) تصل والتطبيق مغلقاً: نسجّل رمز الجهاز في الباك إند بعد الدخول
 /// ونحذفه عند الخروج. إن غاب ملف إعدادات Firebase يعمل التطبيق بدونها (تنبيهات محلية فقط).
@@ -30,8 +33,14 @@ class PushService {
       // FCM لا يعرض الإشعار بنفسه والتطبيق مفتوح، فنعرضه كتنبيه محلي فوراً
       FirebaseMessaging.onMessage.listen((m) {
         final n = m.notification;
+        if (m.data['type'] == 'test') {
+          LocalAlerts.again(); // تجربة ثانية خلال دقيقة ليست تكراراً
+          testArrived.value++;
+        }
         if (n == null) return;
-        LocalAlerts.show(n.title ?? '', n.body, payload: '${m.data['type']}:${m.data['id']}');
+        final id = int.tryParse('${m.data['id']}');
+        if (m.data['type'] == 'order' && m.data['alert'] == 'order' && id != null && OrderAlerts.add(id)) return;
+        LocalAlerts.show(n.title ?? '', n.body, payload: '${m.data['type']}:${m.data['id']}', order: m.data['alert'] == 'order');
       });
       final initial = await FirebaseMessaging.instance.getInitialMessage();
       if (initial != null) open(initial.data['type'] as String?, initial.data['id']);
@@ -72,6 +81,22 @@ class PushService {
 
   /// نرسل الرمز مع طلب الخروج ليحذفه الباك إند فلا تصل إشعارات لجهاز خرج منه التاجر.
   static String? get token => _token;
+
+  /// يزيد مع كل إشعار تجربة يصل والتطبيق مفتوح.
+  static final testArrived = ValueNotifier(0);
+
+  /// لماذا لا يصل التنبيه لهذا الهاتف؟ null = كل شيء جاهز.
+  static Future<PushProblem?> check() async {
+    if (!_ready) return PushProblem.setup;
+    try {
+      await register();
+      final s = await FirebaseMessaging.instance.getNotificationSettings();
+      if (s.authorizationStatus != AuthorizationStatus.authorized && s.authorizationStatus != AuthorizationStatus.provisional) return PushProblem.denied;
+    } catch (_) {
+      return PushProblem.token;
+    }
+    return _token == null ? PushProblem.token : null;
+  }
 
   static void markLoggedOut() => _loggedIn = false;
 
@@ -116,14 +141,26 @@ class LocalAlerts {
       final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       // نفس قناة FCM الافتراضية (AndroidManifest) كي تظهر إشعارات الخلفية بأولوية عالية
       await android?.createNotificationChannel(const AndroidNotificationChannel('orders', 'Orders', importance: Importance.high));
+      // صوت القناة لا يتغير بعد إنشائها، فللطلب الجديد قناة مستقلة بنغمته
+      await android?.createNotificationChannel(AndroidNotificationChannel(
+        'new_orders',
+        t('الطلبات الجديدة'),
+        importance: Importance.max,
+        sound: orderSound,
+        vibrationPattern: orderVibration,
+      ));
       await android?.requestNotificationsPermission();
     }
     _ready = true;
   }
 
-  static final _recent = <String, DateTime>{};
+  static const orderSound = RawResourceAndroidNotificationSound('new_order');
+  static final orderVibration = Int64List.fromList([0, 500, 250, 500, 250, 800]);
 
-  static Future<void> show(String title, String? body, {String? payload}) async {
+  static final _recent = <String, DateTime>{};
+  static void again() => _recent.clear();
+
+  static Future<void> show(String title, String? body, {String? payload, bool order = false}) async {
     // نفس الإشعار قد يصل من FCM ومن التحديث الدوري: نعرضه مرة واحدة
     final key = '$title|$body';
     final now = DateTime.now();
@@ -136,9 +173,11 @@ class LocalAlerts {
       title: title,
       body: body,
       payload: payload,
-      notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails('orders', 'Orders', importance: Importance.high, priority: Priority.high),
-        iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+      notificationDetails: NotificationDetails(
+        android: order
+            ? AndroidNotificationDetails('new_orders', t('الطلبات الجديدة'), importance: Importance.max, priority: Priority.max, sound: orderSound, vibrationPattern: orderVibration)
+            : const AndroidNotificationDetails('orders', 'Orders', importance: Importance.high, priority: Priority.high),
+        iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true, sound: order ? 'new_order.wav' : null),
       ),
     );
   }

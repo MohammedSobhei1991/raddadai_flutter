@@ -44,6 +44,7 @@ dependencies:
   firebase_messaging: ^16.0.0
   flutter_localizations:
     sdk: flutter
+  audioplayers: ^6.6.0
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +70,7 @@ flutter:
 
   assets:
     - assets/logo.png
+    - assets/sounds/new_order.wav
 
   fonts:
     - family: CoconNextArabic

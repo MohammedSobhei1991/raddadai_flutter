@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core.dart';
+import '../order_alert.dart';
 import '../push.dart';
 import '../ui.dart';
 import 'conversations.dart';
@@ -36,7 +37,9 @@ class _ShellState extends PollState<Shell> {
       final newest = latest.first['id'] as int;
       if (lastSeen != null && newest > lastSeen!) {
         for (final x in latest.where((x) => (x['id'] as int) > lastSeen! && x['read'] != true).toList().reversed) {
-          await LocalAlerts.show('${x['icon']} ${x['title']}', x['body'] as String?, payload: '${x['target_type']}:${x['target_id']}');
+          final isNew = const ['order_new', 'order_waiting'].contains(x['kind']);
+          if (isNew && x['target_id'] is int && OrderAlerts.add(x['target_id'] as int)) continue;
+          await LocalAlerts.show('${x['icon']} ${x['title']}', x['body'] as String?, payload: '${x['target_type']}:${x['target_id']}', order: isNew);
         }
       }
       lastSeen = newest > (lastSeen ?? 0) ? newest : lastSeen;

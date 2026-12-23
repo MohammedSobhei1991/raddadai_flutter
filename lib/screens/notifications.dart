@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core.dart';
 import '../ui.dart';
+import 'alert_test.dart';
 import 'conversation_detail.dart';
 import 'order_detail.dart';
 
@@ -42,6 +43,10 @@ class _NotificationsTabState extends PollState<NotificationsTab> {
   Widget build(BuildContext context) => RefreshIndicator(
         onRefresh: load,
         child: ListView(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Btn(t('🔔 جرّب تنبيه الطلب الجديد'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AlertTestScreen())), outline: true),
+          ),
           Row(children: [
             Expanded(child: Chips<String>(options: [('', t('الكل')), ('unread', t('غير المقروءة'))], value: filter, onChange: (v) {
               setState(() {
