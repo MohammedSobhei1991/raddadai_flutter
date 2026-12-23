@@ -13,7 +13,6 @@ import 'package:raddad_merchant/i18n_en.dart';
 import 'package:raddad_merchant/i18n_tr.dart';
 import 'package:raddad_merchant/screens/order_detail.dart';
 import 'package:raddad_merchant/screens/orders.dart';
-import 'package:raddad_merchant/screens/rejection_reasons.dart';
 
 /// خادم وهمي: لا اتصال حقيقي. الطلبات المرسلة تُجمع في [sent].
 final sent = <(String, Map<String, dynamic>)>[];
@@ -35,7 +34,6 @@ final client = MockClient((r) async {
   if (path.endsWith('/proof')) return http.Response.bytes(receipt, 200);
   final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as J;
   if (r.method != 'GET') sent.add((path, body));
-  if (path == '/rejection-reasons/order') reasons = [for (final id in body['ids'] as List) reasons.firstWhere((x) => x['id'] == id)];
   if (path.startsWith('/rejection-reasons')) return reply({'custom': true, 'max': 30, 'reasons': reasons});
   if (path == '/orders') return reply({'data': [order], 'counts': {}});
   return reply({'data': order, 'message': 'تم الحفظ'});
@@ -148,15 +146,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  screenTest('ترتيب أسباب الرفض', (tester) async {
-    await show(tester, const RejectionReasonsScreen());
-    expect(find.text('خاص بمتجرك'), findsOneWidget);
-    await shot(tester, 'reasons');
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_up).at(1));
+  screenTest('رفض الطلب بسبب من قائمة المتجر', (tester) async {
+    order = baseOrder({'status': 'pending', 'payment_method': 'cash', 'payment_status': 'unpaid', 'can_confirm_payment': false});
+    await show(tester, const OrderScreen(id: 7));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
     await settle(tester);
-    expect(sent.single.$1, '/rejection-reasons/order');
-    expect(sent.single.$2, {'ids': [2, 1, 3]});
-    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.keyboard_arrow_up).first).onPressed, isNull);
+    await tester.tap(find.text('${reasons[1]['text']}').last);
+    await settle(tester);
+    await shot(tester, 'reject');
+    await tester.tap(find.text('رفض').last);
+    await settle(tester);
+    await tester.tap(find.text('رفض').last);
+    await settle(tester);
+    expect(sent.single.$1, '/orders/7/status');
+    expect(sent.single.$2['rejection_reason'], reasons[1]['text']);
   });
 
   test('كل نصوص التطبيق مترجمة للتركية والإنجليزية', () {
