@@ -71,6 +71,7 @@ flutter:
   assets:
     - assets/logo.png
     - assets/sounds/new_order.wav
+    - assets/sounds/order_more.wav
 
   fonts:
     - family: CoconNextArabic

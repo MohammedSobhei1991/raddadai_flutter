@@ -264,7 +264,6 @@ const Map<String, String> trStrings = {
   'الطلبات الجديدة': 'Yeni siparişler',
   '🔔 جرّب تنبيه الطلب الجديد': '🔔 Yeni sipariş bildirimini dene',
   'طلب جديد': 'Yeni sipariş',
-  'ومعه {n} طلبات أخرى': 've {n} sipariş daha',
   'قبول الطلب': 'Siparişi kabul et',
   'عرض الطلب': 'Siparişi gör',
   'لاحقاً': 'Daha sonra',
@@ -284,4 +283,8 @@ const Map<String, String> trStrings = {
   '• أبقِ صوت الإشعارات مرتفعاً، ولا تستخدم الوضع الصامت وقت العمل.': '• Bildirim sesini yüksek tut, çalışırken sessiz modu kullanma.',
   '• في أندرويد (خصوصاً شاومي وهواوي وأوبو): إعدادات الهاتف، التطبيقات، رداد، البطارية، واختر «بلا قيود»، وفعّل التشغيل التلقائي إن وُجد.': '• Android’de (özellikle Xiaomi, Huawei ve Oppo): telefon ayarları, Uygulamalar, Raddad, Pil, “Kısıtlama yok” seç ve varsa otomatik başlatmayı aç.',
   '• إن لم تردّ على الطلب نذكّرك بعد 3 دقائق ثم بعد 7 دقائق.': '• Siparişe yanıt vermezsen 3 ve 7 dakika sonra hatırlatırız.',
+  '{n} طلبات جديدة': '{n} yeni sipariş',
+  '{n} طلبات تنتظر ردك': '{n} sipariş yanıtını bekliyor',
+  'طلب واحد ينتظر ردك': '1 sipariş yanıtını bekliyor',
+  'عرض': 'Göster',
 };

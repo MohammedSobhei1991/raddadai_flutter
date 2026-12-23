@@ -263,7 +263,6 @@ const Map<String, String> enStrings = {
   'الطلبات الجديدة': 'New orders',
   '🔔 جرّب تنبيه الطلب الجديد': '🔔 Test the new order alert',
   'طلب جديد': 'New order',
-  'ومعه {n} طلبات أخرى': 'and {n} more orders',
   'قبول الطلب': 'Accept order',
   'عرض الطلب': 'View order',
   'لاحقاً': 'Later',
@@ -283,4 +282,8 @@ const Map<String, String> enStrings = {
   '• أبقِ صوت الإشعارات مرتفعاً، ولا تستخدم الوضع الصامت وقت العمل.': '• Keep the notification volume up and avoid silent mode during work.',
   '• في أندرويد (خصوصاً شاومي وهواوي وأوبو): إعدادات الهاتف، التطبيقات، رداد، البطارية، واختر «بلا قيود»، وفعّل التشغيل التلقائي إن وُجد.': '• On Android (especially Xiaomi, Huawei and Oppo): phone settings, Apps, Raddad, Battery, choose “Unrestricted”, and enable autostart if available.',
   '• إن لم تردّ على الطلب نذكّرك بعد 3 دقائق ثم بعد 7 دقائق.': '• If you do not answer an order, we remind you after 3 minutes and again after 7.',
+  '{n} طلبات جديدة': '{n} new orders',
+  '{n} طلبات تنتظر ردك': '{n} orders are waiting for you',
+  'طلب واحد ينتظر ردك': '1 order is waiting for you',
+  'عرض': 'View',
 };

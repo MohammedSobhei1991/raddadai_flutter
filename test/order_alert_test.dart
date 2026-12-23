@@ -31,6 +31,7 @@ final client = MockClient((r) async {
   final id = int.tryParse(path.split('/').elementAtOrNull(2) ?? '');
   Object body = {'reasons': [], 'data': []};
   if (path == '/push-test') body = pushReply;
+  if (path == '/orders') body = {'data': [for (final o in orders.values) if (o['status'] == 'pending') ({...o}..remove('items'))]};
   if (id != null && orders[id] != null) {
     if (path.endsWith('/status')) orders[id]!['status'] = 'accepted';
     body = {'data': orders[id], 'message': 'ok'};
@@ -71,6 +72,7 @@ void main() {
     auth.user = {'merchant': {'currency': 'ILS'}};
     OrderSound.start = ({required bool loop}) async => sound.add(loop ? 'loop' : 'once');
     OrderSound.stop = () async => sound.add('stop');
+    OrderSound.chime = () async => sound.add('chime');
   });
   setUp(() {
     OrderAlerts.forget();
@@ -103,20 +105,56 @@ void main() {
     });
   }
 
-  t2('طلبان معاً: يعرضهما واحداً بعد الآخر', (tester) async {
-    await app(tester);
-    OrderAlerts.add(7);
-    OrderAlerts.add(8);
-    await settle(tester);
-    expect(find.text(t('ومعه {n} طلبات أخرى', {'n': 1})), findsOneWidget);
-    await tester.tap(find.text('قبول الطلب'));
-    await settle(tester);
-    expect(find.textContaining('#8'), findsOneWidget);
-    expect(sound.last, 'loop');
-    await tester.tap(find.text('لاحقاً'));
-    await settle(tester);
-    expect(find.byType(OrderAlertScreen), findsNothing);
-    expect(sent.length, 1);
+  for (final lang in ['ar', 'tr']) {
+    t2('عدة طلبات: قائمة واحدة ونغمة واحدة ورنة لكل طلب إضافي ($lang)', (tester) async {
+      String ago(int m) => DateTime.now().subtract(Duration(minutes: m)).toIso8601String();
+      orders..clear()..addAll({7: make(7, {'created_at': ago(8)}), 8: make(8, {'created_at': ago(4), 'notes': 'بدون بصل'}), 9: make(9, {'created_at': ago(0), 'fulfillment': 'pickup'})});
+      await app(tester, lang: lang, home: const Scaffold(body: Text('الرئيسية هنا'), bottomNavigationBar: WaitingOrdersBar()));
+      OrderAlerts.add(8);
+      await settle(tester);
+      OrderAlerts.add(9);
+      OrderAlerts.add(7);
+      await settle(tester);
+      expect(sound, ['loop', 'chime', 'chime']);
+      expect(find.text(t('{n} طلبات جديدة', {'n': 3})), findsOneWidget);
+      // الأقدم أولاً
+      expect(tester.getTopLeft(find.text('#7')).dy < tester.getTopLeft(find.text('#8')).dy && tester.getTopLeft(find.text('#8')).dy < tester.getTopLeft(find.text('#9')).dy, true);
+      await shot('many_$lang');
+      await tester.tap(find.text(t('قبول')).first);
+      await settle(tester);
+      expect(sent.single, contains('/orders/7/status'));
+      expect(find.text('#7'), findsNothing);
+      expect(sound.contains('stop'), false); // غيره ما زال ينتظر
+      await tester.tap(find.text(t('لاحقاً')));
+      await settle(tester);
+      expect(find.byType(OrderAlertScreen), findsNothing);
+      expect(sound.last, 'stop');
+      expect(find.text(t('{n} طلبات تنتظر ردك', {'n': 2})), findsOneWidget);
+      await shot('bar_$lang');
+
+      // من الشريط: تفتح صامتة، وما رد عليه زميل يختفي وحده
+      sound.clear();
+      await tester.tap(find.byType(WaitingOrdersBar));
+      await settle(tester);
+      expect(find.text('#8'), findsOneWidget);
+      expect(sound, isEmpty);
+      orders[8]!['status'] = 'accepted';
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      expect(find.textContaining('#9'), findsOneWidget);
+      expect(find.textContaining('#8'), findsNothing);
+      // طلب جديد يعيد النغمة
+      orders[10] = make(10, {'created_at': ago(0)});
+      OrderAlerts.add(10);
+      await settle(tester);
+      expect(sound, ['loop']);
+    });
+  }
+
+  t2('ينتظر دفع الزبون أو قديم: لا يدخل الشريط', (tester) async {
+    final now = DateTime.now().toIso8601String();
+    OrderAlerts.setWaiting([make(1, {'created_at': now}), make(2, {'created_at': now, 'payment_status': 'awaiting'}), make(3, {'created_at': '2026-01-01T00:00:00Z'})]);
+    expect([for (final o in OrderAlerts.waiting.value) o['id']], [1]);
   });
 
   t2('يُغلق وحده إن رد عليه زميل، ويبقى المقبول تلقائياً بنغمة واحدة', (tester) async {
@@ -184,6 +222,7 @@ void main() {
   });
 
   test('النغمة موجودة في أندرويد وآيفون والتطبيق', () {
+    expect(File('assets/sounds/order_more.wav').lengthSync(), greaterThan(10000));
     for (final f in ['assets/sounds/new_order.wav', 'android/app/src/main/res/raw/new_order.wav', 'ios/Runner/new_order.wav']) {
       expect(File(f).lengthSync(), greaterThan(100000));
     }

@@ -29,6 +29,10 @@ class _ShellState extends PollState<Shell> {
     try {
       final s = await api('/stats');
       safeSet(() => stats = s);
+      if (!OrderAlerts.isOpen) {
+        final rows = ((s['pending_orders'] as int?) ?? 0) > 0 ? ((await api('/orders?status=pending'))['data'] as List).cast<J>() : <J>[];
+        if (!OrderAlerts.isOpen) OrderAlerts.setWaiting(rows);
+      }
     } catch (_) {}
     // تنبيه محلي لكل إشعار جديد
     try {
@@ -59,7 +63,9 @@ class _ShellState extends PollState<Shell> {
         const OrdersTab(),
         const NotificationsTab(),
       ]),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        const WaitingOrdersBar(),
+        NavigationBar(
         selectedIndex: index,
         onDestinationSelected: (i) => setState(() => index = i),
         destinations: [
@@ -68,7 +74,8 @@ class _ShellState extends PollState<Shell> {
           NavigationDestination(icon: badge(stats?['pending_orders'] as int?, const Text('🧾', style: TextStyle(fontSize: 20))), label: titles[2]),
           NavigationDestination(icon: badge(stats?['unread_notifications'] as int?, const Text('🔔', style: TextStyle(fontSize: 20))), label: titles[3]),
         ],
-      ),
+        ),
+      ]),
     );
   }
 }
