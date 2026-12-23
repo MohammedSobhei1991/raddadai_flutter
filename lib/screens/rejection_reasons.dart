@@ -49,6 +49,12 @@ class _RejectionReasonsScreenState extends State<RejectionReasonsScreen> {
     if (mounted && reasons != null && reasons!.any((r) => r['text'] == text)) newText.clear();
   }
 
+  Future<void> move(int from, int by) async {
+    final ids = [for (final r in reasons!) r['id']];
+    ids.insert(from + by, ids.removeAt(from));
+    await call('/rejection-reasons/order', method: 'PATCH', body: {'ids': ids});
+  }
+
   Future<void> edit(J r) async {
     final c = TextEditingController(text: '${r['text']}');
     final value = await showDialog<String>(
@@ -65,6 +71,15 @@ class _RejectionReasonsScreenState extends State<RejectionReasonsScreen> {
     c.dispose();
     if (value != null && value.isNotEmpty && value != r['text']) await call('/rejection-reasons/${r['id']}', method: 'PATCH', body: {'text': value});
   }
+
+  Widget arrow(IconData icon, String label, VoidCallback? onTap) => IconButton(
+        icon: Icon(icon, size: 22),
+        tooltip: label,
+        onPressed: onTap,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 36),
+        padding: EdgeInsets.zero,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +98,7 @@ class _RejectionReasonsScreenState extends State<RejectionReasonsScreen> {
                   Text(t('سبب جديد'), style: const TextStyle(fontWeight: FontWeight.w700)),
                   TextField(controller: newText, maxLength: 150, decoration: inputDeco(hint: t('مثال: لا نوصّل بعد الساعة 11 مساءً'))),
                   Btn(t('إضافة'), busy ? null : add, loading: busy),
+                  Text(t('السبب الذي تكتبه يصل للعميل كما هو، بلا ترجمة.'), style: const TextStyle(color: C.muted, fontSize: 12)),
                 ]),
                 const SizedBox(height: 12),
                 if (!custom) ...[
@@ -92,12 +108,24 @@ class _RejectionReasonsScreenState extends State<RejectionReasonsScreen> {
                   const SizedBox(height: 8),
                   Btn(t('تخصيص الأسباب (نسخ الافتراضية لتعدّلها)'), busy ? null : () => call('/rejection-reasons/customize', method: 'POST'), outline: true),
                 ] else ...[
-                  for (final r in list)
+                  Text(t('رتّبها بالأسهم ليكون الأكثر استعمالاً في الأعلى.'), style: const TextStyle(color: C.muted, fontSize: 13)),
+                  const SizedBox(height: 8),
+                  for (final (i, r) in list.indexed)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: CardBox(gap: 0, children: [
                         Row(children: [
-                          Expanded(child: Text('${r['text']}')),
+                          Column(children: [
+                            arrow(Icons.keyboard_arrow_up, t('تحريك لأعلى'), busy || i == 0 ? null : () => move(i, -1)),
+                            arrow(Icons.keyboard_arrow_down, t('تحريك لأسفل'), busy || i == list.length - 1 ? null : () => move(i, 1)),
+                          ]),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('${r['text']}'),
+                              if (r['ready'] != null) Text(r['ready'] == true ? t('جاهز، يُترجم تلقائياً') : t('خاص بمتجرك'), style: TextStyle(color: r['ready'] == true ? C.muted : C.primary, fontSize: 12)),
+                            ]),
+                          ),
                           IconButton(icon: const Icon(Icons.edit_outlined, size: 20), onPressed: busy ? null : () => edit(r)),
                           IconButton(
                             icon: const Icon(Icons.delete_outline, size: 20, color: C.danger),

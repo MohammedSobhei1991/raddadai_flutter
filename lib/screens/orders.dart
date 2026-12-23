@@ -66,7 +66,7 @@ class _OrdersTabState extends PollState<OrdersTab> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('#${o['number']} · ${customerName(o['customer'] as J?)}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(
-                      '${t('{n} أصناف', {'n': o['items_count'] ?? 0})} · ${o['fulfillment'] == 'pickup' ? t('🏪 استلام') : '🛵 ${o['delivery_address'] ?? ''}'}',
+                      '${t('{n} أصناف', {'n': o['items_count'] ?? 0})} · ${fulfillmentText(o, short: true)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: C.muted, fontSize: 13),
@@ -78,6 +78,8 @@ class _OrdersTabState extends PollState<OrdersTab> {
                   Text(money(n(o['total']), auth.currency), style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
                   Badge2(orderTone('${o['status']}', '${o['fulfillment']}')),
+                  // وصل ينتظر التحقق: أهم ما يحتاج المتجر رؤيته من القائمة
+                  if (o['payment_status'] == 'proof_sent' && o['can_confirm_payment'] == true) ...[const SizedBox(height: 4), Badge2(Tone(t('🧾 وصل للمراجعة'), const Color(0xFFE0F2FE), const Color(0xFF075985)))],
                   if (o['cancel_requested'] == true) ...[const SizedBox(height: 4), Badge2(Tone(t('⚠️ طلب إلغاء'), const Color(0xFFFEF3C7), const Color(0xFF92400E)))],
                   Text(timeAgo(o['created_at'] as String?), style: const TextStyle(color: C.muted, fontSize: 11)),
                 ]),

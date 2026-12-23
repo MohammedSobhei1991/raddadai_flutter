@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -109,6 +110,16 @@ Future<Map<String, dynamic>> api(String path, {String method = 'GET', Object? bo
   return json is Map<String, dynamic> ? json : {};
 }
 
+/// ملف خاص (صورة وصل) بصلاحية المستخدم؛ null إن تعذر تحميله.
+Future<Uint8List?> apiBytes(String path) async {
+  try {
+    final res = await http.get(Uri.parse(apiUrl + path), headers: authHeaders());
+    return res.statusCode == 200 ? res.bodyBytes : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// رفع ملفات (multipart) إلى [path]؛ يعيد JSON الاستجابة أو يرمي ApiError.
 Future<Map<String, dynamic>> apiUpload(String path, String field, List<String> filePaths) async {
   final req = http.MultipartRequest('POST', Uri.parse(apiUrl + path))
@@ -160,11 +171,32 @@ Tone orderTone(String status, String fulfillment) {
     case 'rejected':
       return Tone(t('مرفوض'), const Color(0xFFFEE2E2), const Color(0xFF991B1B));
     case 'delivered':
-      return Tone(fulfillment == 'pickup' ? t('تم التسليم') : t('تم التوصيل'), const Color(0xFFD1FAE5), const Color(0xFF065F46));
+      return Tone(isDelivery(fulfillment) ? t('تم التوصيل') : t('تم التسليم'), const Color(0xFFD1FAE5), const Color(0xFF065F46));
     default:
       return Tone(t('ألغاه العميل'), const Color(0xFFE2E8F0), const Color(0xFF334155));
   }
 }
+
+/// بلا توصيل: استلام من المطعم أو تناول داخله.
+bool isDelivery(String fulfillment) => fulfillment != 'pickup' && fulfillment != 'dine_in';
+
+String addressType(String? type) => switch (type) { 'home' => t('البيت'), 'work' => t('العمل'), 'other' => t('آخر'), _ => '' };
+
+/// كيف يستلم العميل طلبه: التوصيل بعنوانه، أو الاستلام، أو الطاولة.
+String fulfillmentText(J o, {bool short = false}) {
+  final table = '${o['table_label'] ?? ''}';
+  switch ('${o['fulfillment']}') {
+    case 'pickup':
+      return short ? t('🏪 استلام') : t('🏪 استلام من المطعم');
+    case 'dine_in':
+      return table.isEmpty ? t('🍽️ تناول في المطعم') : t('🍽️ طاولة {n}', {'n': table});
+  }
+  final address = [addressType(o['address_type'] as String?), '${o['delivery_address'] ?? ''}'].where((s) => s.isNotEmpty).join(' · ');
+  return short ? '🛵 $address' : '${t('🛵 توصيل')} · 📍 $address';
+}
+
+/// تاريخ ووقت بتوقيت الجهاز: 2026-12-23 14:05
+String dateTime(Object? iso) => DateTime.tryParse('$iso')?.toLocal().toString().substring(0, 16) ?? '';
 
 Tone paymentTone(String s) {
   switch (s) {
@@ -186,6 +218,7 @@ Tone paymentTone(String s) {
 String paymentMethod(String m) => switch (m) {
       'card_on_delivery' => t('💳 بطاقة عند الاستلام'),
       'jawwal_pay' => t('📱 جوال بي'),
+      'transfer' => t('🏦 تحويل بنكي أو محفظة'),
       'lahza' => t('💳 دفع إلكتروني'),
       _ => t('💵 نقداً عند الاستلام'),
     };

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -5,6 +7,7 @@ import '../auth.dart';
 import '../core.dart';
 import '../ui.dart';
 import 'conversation_detail.dart';
+import 'receipt.dart';
 
 class OrderScreen extends StatefulWidget {
   const OrderScreen({super.key, required this.id});
@@ -29,7 +32,33 @@ class _OrderScreenState extends PollState<OrderScreen> {
   Future<void> load() async {
     final r = await api('/orders/${widget.id}');
     safeSet(() => order = r['data'] as J);
+    loadProof();
     if (reasonOptions.isEmpty && (r['data'] as J)['status'] == 'pending') loadReasons();
+  }
+
+  // صورة الوصل: تُحمَّل مرة، ومن جديد إن رفع العميل وصلاً آخر
+  Uint8List? proof;
+  String proofKey = '';
+  bool proofFailed = false;
+
+  Future<void> loadProof() async {
+    final o = order;
+    final key = o?['has_payment_proof'] == true ? '${o!['payment_proof_at']}' : '';
+    if (key == proofKey) return;
+    proofKey = key;
+    safeSet(() {
+      proof = null;
+      proofFailed = false;
+    });
+    if (key.isEmpty) return;
+    final bytes = await apiBytes('/orders/${widget.id}/proof');
+    if (proofKey != key) return;
+    // فشل التحميل: نعيد المحاولة مع التحديث التالي
+    if (bytes == null) proofKey = '';
+    safeSet(() {
+      proof = bytes;
+      proofFailed = bytes == null;
+    });
   }
 
   // أسباب الرفض الخاصة بالمطعم (أو الافتراضية)
@@ -72,13 +101,72 @@ class _OrderScreenState extends PollState<OrderScreen> {
     }
   }
 
-  void pay(String action) {
-    run() => call('/orders/${widget.id}/payment', {'action': action}, (b) => safeSet(() => paying = b));
+  void pay(String action, {String? why}) {
+    run() => call('/orders/${widget.id}/payment', {'action': action, if (why != null && why.isNotEmpty) 'reason': why}, (b) => safeSet(() => paying = b));
+    final transfer = order?['payment_method'] == 'transfer';
     if (action == 'paid') {
-      confirmAction(context, t('تأكيد الدفع'), t('تأكدت من وصول المبلغ إلى محفظة جوال بي؟'), t('نعم، وصل'), run);
+      confirmAction(context, t('تأكيد الدفع'), transfer ? t('تأكدت من وصول {amount} إلى حسابك؟', {'amount': money(n(order?['total']), auth.currency)}) : t('تأكدت من وصول المبلغ إلى محفظة جوال بي؟'), t('نعم، وصل'), run);
+    } else if (action == 'deposit_received') {
+      confirmAction(context, t('استلام العربون'), t('تأكدت من وصول {amount} إلى حسابك؟', {'amount': money(n(order?['amount_due']), auth.currency)}), t('نعم، وصل'), run);
     } else {
       run();
     }
+  }
+
+  Future<void> rejectReceipt() async {
+    final why = await showDialog<String>(context: context, builder: (_) => const RejectReceiptDialog());
+    if (why != null && mounted) pay('not_received', why: why);
+  }
+
+  Widget info(String text) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: const Color(0xFFF0F9FF), borderRadius: BorderRadius.circular(8)),
+        child: Text(text, style: const TextStyle(color: Color(0xFF075985), fontSize: 13)),
+      );
+
+  Widget paymentCard(J o, String cur) {
+    final ps = '${o['payment_status']}', transfer = o['payment_method'] == 'transfer';
+    final total = n(o['total']), deposit = n(o['deposit_amount']), due = n(o['amount_due'] ?? o['total']);
+    final hasDeposit = deposit > 0 && deposit < total, depositPaid = o['deposit_paid_at'] != null;
+    final open = !['cancelled', 'rejected'].contains(o['status']) && !['paid', 'refunded'].contains(ps);
+    final sender = '${o['payment_sender'] ?? ''}', rejected = '${o['payment_reject_reason'] ?? ''}';
+    return CardBox(gap: 10, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(t('الدفع'), style: const TextStyle(fontWeight: FontWeight.w700)), Badge2(paymentTone(ps))]),
+      Text(paymentMethod('${o['payment_method']}'), style: const TextStyle(color: C.muted)),
+      if (hasDeposit) ...[
+        info(t('العربون {deposit}، والمتبقي عند الاستلام {rest}', {'deposit': money(deposit, cur), 'rest': money(total - deposit, cur)})),
+        if (depositPaid) Text(t('✅ استُلم العربون في {time}', {'time': dateTime(o['deposit_paid_at'])}), style: const TextStyle(color: C.primaryDark, fontSize: 13)),
+      ],
+      if (o['has_payment_proof'] == true) ...[
+        ReceiptImage(bytes: proof, failed: proofFailed),
+        Text(t('رُفع الوصل في {time}', {'time': dateTime(o['payment_proof_at'])}), style: const TextStyle(color: C.muted, fontSize: 12)),
+        if (sender.isNotEmpty) Text(t('المحوِّل: {name}', {'name': sender})),
+      ],
+      if (transfer && ps == 'awaiting' && open) info(o['payment_reject_reason'] != null ? '${t('رُفض الوصل، وننتظر من العميل وصلاً جديداً.')}${rejected.isEmpty ? '' : '\n${t('السبب: {reason}', {'reason': rejected})}'}' : t('ننتظر من العميل التحويل وإرسال الوصل.')),
+      if (o['can_confirm_payment'] == true) ...[
+        if (ps == 'proof_sent')
+          info(o['has_payment_proof'] == true
+              ? t('افتح حسابك وتأكد من وصول {amount} قبل التأكيد؛ الصورة وحدها لا تكفي.', {'amount': money(due, cur)})
+              : transfer
+                  ? t('أرسل العميل صورة الوصل في المحادثة. تحقق من وصول {amount} إلى حسابك.', {'amount': money(due, cur)})
+                  : t('أرسل العميل صورة التحويل. تحقق من وصول {amount} إلى محفظتك.', {'amount': money(due, cur)})),
+        if (hasDeposit && !depositPaid) Btn(t('وصل العربون ✓'), paying ? null : () => pay('deposit_received'), loading: paying),
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: Btn(hasDeposit ? t('وصل المبلغ كاملاً ✓') : t('وصل التحويل ✓'), paying ? null : () => pay('paid'), loading: paying && !hasDeposit, outline: hasDeposit)),
+          if (!transfer || ps == 'proof_sent') ...[
+            const SizedBox(width: 8),
+            Expanded(child: Btn(transfer ? t('رفض الوصل') : t('لم يصل'), paying ? null : (transfer ? rejectReceipt : () => pay('not_received')), outline: true)),
+          ],
+        ])),
+      ] else if (hasDeposit && open)
+        Btn(depositPaid ? t('تراجع عن استلام العربون') : t('وصل العربون ✓'), paying ? null : () => pay(depositPaid ? 'deposit_undo' : 'deposit_received'), loading: paying, outline: depositPaid),
+    ]);
+  }
+
+  Future<void> openLink(String url, String failed) async {
+    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!ok && mounted) notify(context, t('خطأ'), failed);
   }
 
   Widget line(String label, String value, {Color? color, bool bold = false, double size = 15}) => Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -100,7 +188,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
       appBar: AppBar(title: Text(t('طلب #{number}', {'number': o['number']}))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(DateTime.tryParse('${o['created_at']}')?.toLocal().toString().substring(0, 16) ?? '', style: const TextStyle(color: C.muted)),
+          Text(dateTime(o['created_at']), style: const TextStyle(color: C.muted)),
           Badge2(orderTone(status, fulfil)),
         ]),
         const SizedBox(height: 14),
@@ -108,39 +196,28 @@ class _OrderScreenState extends PollState<OrderScreen> {
           for (final it in items) line('${it['quantity']} × ${it['name']}', money(n(it['unit_price']) * n(it['quantity']), cur), color: C.text),
           const Divider(height: 1),
           line(t('مجموع الأصناف'), money(n(o['subtotal']), cur)),
-          line(t('التوصيل'), fulfil == 'pickup' ? '—' : (n(o['delivery_fee']) > 0 ? money(n(o['delivery_fee']), cur) : t('مجاني'))),
+          line(t('التوصيل'), !isDelivery(fulfil) ? '—' : (n(o['delivery_fee']) > 0 ? money(n(o['delivery_fee']), cur) : t('مجاني'))),
           if (n(o['discount']) > 0) line(t('خصم'), '−${money(n(o['discount']), cur)}', color: C.primary),
           line(t('الإجمالي'), money(n(o['total']), cur), bold: true, size: 18),
           if (o['notes'] != null && '${o['notes']}'.isNotEmpty) Text(t('ملاحظات: {notes}', {'notes': '${o['notes']}'}), style: const TextStyle(color: C.muted)),
         ]),
         if (o['invoice_url'] != null) ...[
           const SizedBox(height: 14),
-          Btn(t('🖨️ طباعة الفاتورة'), () async {
-            final ok = await launchUrl(Uri.parse('${o['invoice_url']}'), mode: LaunchMode.externalApplication).catchError((_) => false);
-            if (!ok && mounted) notify(context, t('خطأ'), t('تعذر فتح الفاتورة.'));
-          }, outline: true),
+          Btn(t('🖨️ طباعة الفاتورة'), () => openLink('${o['invoice_url']}', t('تعذر فتح الفاتورة.')), outline: true),
         ],
         const SizedBox(height: 14),
         CardBox(gap: 6, children: [
           Text(customerName(customer), style: const TextStyle(fontWeight: FontWeight.w700)),
           Text(ltr(customer?['phone'] as String?), style: const TextStyle(color: C.muted)),
-          Text(fulfil == 'pickup' ? t('🏪 استلام من المطعم') : '${t('🛵 توصيل')} · 📍 ${o['delivery_address'] ?? ''}'),
+          Text(fulfillmentText(o)),
+          if (isDelivery(fulfil) && '${o['delivery_zone'] ?? ''}'.isNotEmpty) Text(t('المنطقة: {zone}', {'zone': '${o['delivery_zone']}'}), style: const TextStyle(color: C.muted)),
+          if (o['scheduled_for'] != null) Text(t('🕒 موعد الطلب: {time}', {'time': dateTime(o['scheduled_for'])}), style: const TextStyle(fontWeight: FontWeight.w700)),
+          if (isDelivery(fulfil) && o['map_url'] != null) Btn(t('📍 فتح الموقع على الخريطة'), () => openLink('${o['map_url']}', t('تعذر فتح الخريطة.'))),
           if (o['conversation_id'] != null)
             Btn(t('فتح المحادثة'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationScreen(id: o['conversation_id'] as int))), outline: true),
         ]),
         const SizedBox(height: 14),
-        CardBox(gap: 10, children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(t('الدفع'), style: const TextStyle(fontWeight: FontWeight.w700)), Badge2(paymentTone(ps))]),
-          Text(paymentMethod('${o['payment_method']}'), style: const TextStyle(color: C.muted)),
-          if (o['can_confirm_payment'] == true) ...[
-            if (ps == 'proof_sent') Text(t('أرسل العميل صورة التحويل. تحقق من وصول {amount} إلى محفظتك.', {'amount': money(n(o['total']), cur)}), style: const TextStyle(color: Color(0xFF075985), fontSize: 13)),
-            Row(children: [
-              Expanded(child: Btn(t('وصل التحويل ✓'), paying ? null : () => pay('paid'), loading: paying)),
-              const SizedBox(width: 8),
-              Expanded(child: Btn(t('لم يصل'), paying ? null : () => pay('not_received'), outline: true)),
-            ]),
-          ],
-        ]),
+        paymentCard(o, cur),
         if (o['cancel_requested'] == true) ...[
           const SizedBox(height: 14),
           CardBox(gap: 10, border: const Color(0xFFFCD34D), fill: const Color(0xFFFFFBEB), children: [
@@ -177,7 +254,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
             ),
             if (reasonChoice == otherReason) TextField(controller: reason, maxLength: 255, decoration: inputDeco(hint: t('اكتب السبب'))),
           ],
-          if (status == 'accepted') Btn(fulfil == 'pickup' ? t('تم التسليم') : t('تم التوصيل'), saving != null ? null : () => update('delivered'), loading: saving == 'delivered'),
+          if (status == 'accepted') Btn(isDelivery(fulfil) ? t('تم التوصيل') : t('تم التسليم'), saving != null ? null : () => update('delivered'), loading: saving == 'delivered'),
           if (finished) ...[
             Text(t('الطلب منتهٍ، ولا يمكن تغيير حالته.'), style: const TextStyle(color: C.muted)),
             if (o['rejection_reason'] != null) Text(t('سبب الرفض: {reason}', {'reason': '${o['rejection_reason']}'}), style: const TextStyle(color: C.muted)),
