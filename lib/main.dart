@@ -33,8 +33,8 @@ class RaddadApp extends StatelessWidget {
             fontFamily: 'CoconNextArabic',
             colorScheme: ColorScheme.fromSeed(seedColor: C.primary, primary: C.primary),
             scaffoldBackgroundColor: C.bg,
-            // أندرويد: انزلاق بتلاشٍ؛ آيفون يبقى على انتقاله حتى يعمل السحب للرجوع
-            pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder(backgroundColor: C.bg), TargetPlatform.iOS: CupertinoPageTransitionsBuilder()}),
+            // أندرويد: انزلاق بتلاشٍ. آيفون غير مذكور فيأخذ انتقاله الافتراضي (السحب للرجوع)، ومكان صنفه يختلف بين نسخ Flutter
+            pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder(backgroundColor: C.bg)}),
             appBarTheme: const AppBarTheme(centerTitle: true, backgroundColor: Colors.white, foregroundColor: C.primaryDark, surfaceTintColor: Colors.white),
             navigationBarTheme: const NavigationBarThemeData(backgroundColor: Colors.white, indicatorColor: Color(0xFFD1FAE5)),
           ),
