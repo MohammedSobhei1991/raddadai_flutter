@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core.dart';
+import '../motion.dart';
 import '../order_alert.dart';
 import '../push.dart';
 import '../ui.dart';
@@ -50,7 +52,13 @@ class _ShellState extends PollState<Shell> {
     } catch (_) {}
   }
 
-  Widget badge(int? count, Widget icon) => count == null || count == 0 ? icon : Badge(label: Text('$count'), child: icon);
+  void go(int i) {
+    if (i == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => index = i);
+  }
+
+  Widget badge(int? count, Widget icon) => Bump(value: count, child: count == null || count == 0 ? icon : Badge(label: Text('$count'), child: icon));
 
   @override
   Widget build(BuildContext context) {
@@ -58,16 +66,13 @@ class _ShellState extends PollState<Shell> {
     return Scaffold(
       appBar: AppBar(title: Text(titles[index]), actions: const [LogoutButton()]),
       body: IndexedStack(index: index, children: [
-        Home(onGo: (i) => setState(() => index = i)),
-        const ConversationsTab(),
-        const OrdersTab(),
-        const NotificationsTab(),
+        for (final (i, tab) in [Home(onGo: go), const ConversationsTab(), const OrdersTab(), const NotificationsTab()].indexed) TabEnter(active: i == index, child: tab),
       ]),
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
         const WaitingOrdersBar(),
         NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => index = i),
+        onDestinationSelected: go,
         destinations: [
           NavigationDestination(icon: const Text('🏠', style: TextStyle(fontSize: 20)), label: titles[0]),
           NavigationDestination(icon: badge(stats?['needs_human'] as int?, const Text('💬', style: TextStyle(fontSize: 20))), label: titles[1]),

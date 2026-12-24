@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 import 'register.dart';
 
@@ -40,10 +41,16 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(children: [
                 const LanguageSwitch(),
                 const SizedBox(height: 16),
-                CardBox(gap: 12, children: [
+                Appear(index: 1, child: CardBox(gap: 12, children: [
                   Center(
                     child: Column(children: [
-                      ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.asset('assets/logo.png', width: 72, height: 72)),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: still(context) ? 1 : .5, end: 1),
+                        duration: const Duration(milliseconds: 700),
+                        curve: Curves.elasticOut,
+                        builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                        child: ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.asset('assets/logo.png', width: 72, height: 72)),
+                      ),
                       const SizedBox(height: 6),
                       Text(t('لوحة تحكم المطعم'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                       Text(t('الطلبات ومحادثات واتساب في جيبك'), textAlign: TextAlign.center, style: const TextStyle(color: C.muted)),
@@ -67,7 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Text(t('مطعم جديد؟ سجّل مطعمك الآن'), style: const TextStyle(color: C.primaryDark, fontWeight: FontWeight.w600)),
                     ),
                   ),
-                ]),
+                ])),
               ]),
             ),
           ),

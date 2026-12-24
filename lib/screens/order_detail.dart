@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../auth.dart';
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 import 'conversation_detail.dart';
 import 'receipt.dart';
@@ -137,7 +138,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
       final r = await api(path, method: 'PATCH', body: body);
       safeSet(() => order = r['data'] as J);
       syncDriver();
-      if (mounted) notify(context, t('تم'), r['message'] as String?);
+      if (mounted) success(context, r['message'] as String?);
     } on ApiError catch (e) {
       if (mounted) notify(context, t('خطأ'), e.message);
     } catch (_) {
@@ -240,7 +241,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
   @override
   Widget build(BuildContext context) {
     final o = order;
-    if (o == null) return Scaffold(appBar: AppBar(title: Text(t('طلب'))), body: const Center(child: CircularProgressIndicator(color: C.primary)));
+    if (o == null) return Scaffold(appBar: AppBar(title: Text(t('طلب'))), body: const SingleChildScrollView(child: Skeleton(rows: 7)));
     final cur = auth.currency;
     final status = '${o['status']}', fulfil = '${o['fulfillment']}';
     final finished = ['delivered', 'rejected', 'cancelled'].contains(status);
@@ -249,7 +250,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
     final ps = '${o['payment_status']}';
     return Scaffold(
       appBar: AppBar(title: Text(t('طلب #{number}', {'number': o['number']}))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: ListView(padding: const EdgeInsets.all(16), children: Appear.all([
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text(dateTime(o['created_at']), style: const TextStyle(color: C.muted)),
           Badge2(orderTone(status, fulfil, out: o['out_for_delivery_at'] != null)),
@@ -331,7 +332,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
               Switch(value: notifyCustomer, activeColor: C.primary, onChanged: (v) => setState(() => notifyCustomer = v)),
             ]),
         ]),
-      ]),
+      ])),
     );
   }
 }

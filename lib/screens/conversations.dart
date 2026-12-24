@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 import 'conversation_detail.dart';
 
@@ -13,6 +14,7 @@ class ConversationsTab extends StatefulWidget {
 class _ConversationsTabState extends PollState<ConversationsTab> {
   String filter = '';
   List<J>? items;
+  final seen = <Object>{};
 
   @override
   Duration get every => const Duration(seconds: 10);
@@ -36,13 +38,14 @@ class _ConversationsTabState extends PollState<ConversationsTab> {
             setState(() {
               filter = v;
               items = null;
+              seen.clear();
             });
             load();
           },
         ),
-        if (items == null || items!.isEmpty) Empty(items == null ? t('جاري التحميل…') : t('لا توجد محادثات.')),
-        for (final c in items ?? <J>[])
-          InkWell(
+        if (items == null) const Skeleton() else if (items!.isEmpty) Empty(t('لا توجد محادثات.')),
+        for (final (i, c) in (items ?? <J>[]).indexed)
+          Appear(key: ValueKey(c['id']), index: i, seen: seen, id: c['id'] as Object, child: InkWell(
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationScreen(id: c['id'] as int))),
             child: Container(
               color: C.card,
@@ -66,7 +69,7 @@ class _ConversationsTabState extends PollState<ConversationsTab> {
                 ]),
               ]),
             ),
-          ),
+          )),
       ]),
     );
   }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 
 /// منتجات المطعم: «نفد الصنف» بضغطة (يخفيه عن البوت والعملاء) وإعادته متوفراً.
@@ -16,6 +18,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   String query = '';
   bool failed = false;
   final busy = <int>{};
+  final seen = <Object>{};
 
   @override
   void initState() {
@@ -40,6 +43,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> setAvailable(J p, bool value) async {
+    HapticFeedback.lightImpact();
     final id = p['id'] as int;
     setState(() {
       busy.add(id);
@@ -67,7 +71,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         backgroundColor: C.bg,
         appBar: AppBar(title: Text(t('المنتجات')), backgroundColor: C.card, foregroundColor: C.text, elevation: 0),
         body: list == null
-            ? (failed ? Empty(t('تعذر تحميل المنتجات.')) : const Center(child: CircularProgressIndicator(color: C.primary)))
+            ? (failed ? Empty(t('تعذر تحميل المنتجات.')) : const SingleChildScrollView(child: Skeleton(rows: 9)))
             : Column(children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -92,7 +96,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             itemBuilder: (_, i) {
                               final p = shown[i];
                               final on = p['available'] == true;
-                              return CardBox(gap: 0, border: on ? C.border : const Color(0xFFFCD34D), children: [
+                              return Appear(key: ValueKey(p['id']), index: i, seen: seen, id: p['id'] as Object, child: CardBox(gap: 0, border: on ? C.border : const Color(0xFFFCD34D), children: [
                                 Row(children: [
                                   Expanded(
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -103,7 +107,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                   Text(on ? t('متوفر') : t('نفد'), style: TextStyle(fontSize: 12, color: on ? C.primary : const Color(0xFF92400E))),
                                   Switch(value: on, activeColor: C.primary, onChanged: busy.contains(p['id']) ? null : (v) => setAvailable(p, v)),
                                 ]),
-                              ]);
+                              ]));
                             },
                           ),
                   ),

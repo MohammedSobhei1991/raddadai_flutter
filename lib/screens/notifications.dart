@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 import 'alert_test.dart';
 import 'conversation_detail.dart';
@@ -15,6 +16,7 @@ class NotificationsTab extends StatefulWidget {
 class _NotificationsTabState extends PollState<NotificationsTab> {
   String filter = '';
   List<J>? items;
+  final seen = <Object>{};
 
   @override
   Duration get every => const Duration(seconds: 15);
@@ -52,6 +54,7 @@ class _NotificationsTabState extends PollState<NotificationsTab> {
               setState(() {
                 filter = v;
                 items = null;
+                seen.clear();
               });
               load();
             })),
@@ -64,9 +67,9 @@ class _NotificationsTabState extends PollState<NotificationsTab> {
                 }, outline: true),
               ),
           ]),
-          if (items == null || items!.isEmpty) Empty(items == null ? t('جاري التحميل…') : t('لا توجد إشعارات.')),
-          for (final x in items ?? <J>[])
-            InkWell(
+          if (items == null) const Skeleton() else if (items!.isEmpty) Empty(t('لا توجد إشعارات.')),
+          for (final (i, x) in (items ?? <J>[]).indexed)
+            Appear(key: ValueKey(x['id']), index: i, seen: seen, id: x['id'] as Object, child: InkWell(
               onTap: () => open(x),
               child: Container(
                 color: x['read'] == true ? C.card : (x['urgent'] == true ? const Color(0xFFFEF2F2) : const Color(0xFFECFDF5)),
@@ -84,7 +87,7 @@ class _NotificationsTabState extends PollState<NotificationsTab> {
                   Text(timeAgo(x['created_at'] as String?), style: const TextStyle(color: C.muted, fontSize: 11)),
                 ]),
               ),
-            ),
+            )),
         ]),
       );
 }

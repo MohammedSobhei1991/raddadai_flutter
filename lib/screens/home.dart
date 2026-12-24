@@ -3,6 +3,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../auth.dart';
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 import 'menu_scan.dart';
 import 'products.dart';
@@ -50,17 +51,18 @@ class _HomeState extends PollState<Home> {
           final s = stats;
           final hours = s?['hours'] as J?;
           final status = m?['status'];
+          String whole(num v) => '$v';
           final tiles = s == null
-              ? <(String, String, Color?, VoidCallback?)>[]
+              ? <(String, num, String Function(num), Color?, VoidCallback?)>[]
               : [
-                  (t('طلبات اليوم'), '${s['orders_today']}', null, null),
-                  (t('مبيعات اليوم'), money(n(s['sales_today']), '${s['currency']}'), null, null),
-                  (t('بانتظار القبول'), '${s['pending_orders']}', n(s['pending_orders']) > 0 ? const Color(0xFFD97706) : null, () => widget.onGo(2)),
-                  (t('تحتاج موظفاً'), '${s['needs_human']}', n(s['needs_human']) > 0 ? C.danger : null, () => widget.onGo(1)),
+                  (t('طلبات اليوم'), n(s['orders_today']), whole, null, null),
+                  (t('مبيعات اليوم'), n(s['sales_today']), (v) => money(v, '${s['currency']}'), null, null),
+                  (t('بانتظار القبول'), n(s['pending_orders']), whole, n(s['pending_orders']) > 0 ? const Color(0xFFD97706) : null, () => widget.onGo(2)),
+                  (t('تحتاج موظفاً'), n(s['needs_human']), whole, n(s['needs_human']) > 0 ? C.danger : null, () => widget.onGo(1)),
                 ];
           return RefreshIndicator(
             onRefresh: load,
-            child: ListView(padding: const EdgeInsets.all(16), children: [
+            child: ListView(padding: const EdgeInsets.all(16), children: Appear.all([
               Text(t('أهلاً، {name} 👋', {'name': user?['name'] ?? ''}), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
               Text('${m?['name'] ?? ''}', style: const TextStyle(color: C.muted)),
               const SizedBox(height: 16),
@@ -139,8 +141,8 @@ class _HomeState extends PollState<Home> {
               ],
               const SizedBox(height: 16),
               Wrap(spacing: 12, runSpacing: 12, children: [
-                for (final (label, value, color, onTap) in tiles)
-                  GestureDetector(
+                for (final (i, (label, value, format, color, onTap)) in tiles.indexed)
+                  Appear(index: i, child: Press(enabled: onTap != null, child: GestureDetector(
                     onTap: onTap,
                     child: Container(
                       width: (MediaQuery.of(context).size.width - 16 * 2 - 12) / 2,
@@ -149,10 +151,10 @@ class _HomeState extends PollState<Home> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(label, style: const TextStyle(color: C.muted, fontSize: 13)),
                         const SizedBox(height: 4),
-                        Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: color ?? C.text)),
+                        CountUp(value, format: format, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: color ?? C.text)),
                       ]),
                     ),
-                  ),
+                  ))),
               ]),
               const SizedBox(height: 16),
               CardBox(children: [
@@ -168,7 +170,7 @@ class _HomeState extends PollState<Home> {
               ]),
               const SizedBox(height: 24),
               const LanguageSwitch(),
-            ]),
+            ])),
           );
         },
       );

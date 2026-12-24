@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'auth.dart';
 import 'core.dart';
+import 'motion.dart';
 import 'push.dart';
 import 'screens/order_detail.dart';
 import 'ui.dart';
@@ -151,6 +152,7 @@ class OrderAlertScreen extends StatefulWidget {
 class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBindingObserver {
   final orders = <int, J>{};
   final _wasPending = <int>{};
+  final _shown = <Object>{};
   int? accepting;
   bool failed = false, silent = OrderAlerts._silent, _loading = false, _again = false;
   bool? _loop;
@@ -282,6 +284,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
     try {
       await api('/orders/$id/status', method: 'PATCH', body: {'status': 'accepted', 'notify': true});
       safeSet(() => accepting = null);
+      if (mounted) flashDone(Navigator.of(context));
       remove(id);
     } catch (e) {
       safeSet(() => accepting = null);
@@ -351,7 +354,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.notifications_active, color: Color(0xFFFBBF24), size: 30),
+              const RingingBell(size: 30),
               const SizedBox(width: 10),
               Flexible(child: Text(t('{n} طلبات جديدة', {'n': ids.length}), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800))),
             ]),
@@ -361,7 +364,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
               padding: const EdgeInsets.symmetric(horizontal: 14),
               itemCount: sorted.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (_, i) => KeyedSubtree(key: ValueKey(sorted[i]), child: _row(sorted[i])),
+              itemBuilder: (_, i) => Appear(key: ValueKey(sorted[i]), index: i, seen: _shown, id: sorted[i], child: _row(sorted[i])),
             ),
           ),
           Padding(
@@ -390,7 +393,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
                 child: Center(
                   child: SingleChildScrollView(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.notifications_active, color: Color(0xFFFBBF24), size: 64),
+                      const RingingBell(size: 64),
                       const SizedBox(height: 12),
                       Text(o == null ? t('طلب جديد') : '${t('طلب جديد')} #${o['number']}', textAlign: TextAlign.center, style: white.copyWith(fontSize: 30, fontWeight: FontWeight.w800)),
                       if (o != null) Padding(padding: const EdgeInsets.only(top: 8), child: _wait(o)),
@@ -398,7 +401,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
                       if (o == null)
                         failed ? Text(t('تعذر تحميل الطلب. نعيد المحاولة…'), style: white) : const CircularProgressIndicator(color: Colors.white)
                       else
-                        CardBox(gap: 10, children: [
+                        Appear(key: ValueKey(id), child: CardBox(gap: 10, children: [
                           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                             Expanded(child: Text(customerName(o['customer'] as J?), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17))),
                             Text(money(n(o['total']), auth.currency), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: C.primaryDark)),
@@ -410,7 +413,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
                           if ('${o['notes'] ?? ''}'.isNotEmpty) Text(t('ملاحظات: {notes}', {'notes': '${o['notes']}'}), style: const TextStyle(color: C.muted)),
                           if (!pending) Text(t('قُبل تلقائياً'), style: const TextStyle(color: C.primaryDark, fontWeight: FontWeight.w700)),
                           if (pending && online) Text(t('💳 بانتظار الدفع الإلكتروني، ثم يمكنك قبوله.'), style: const TextStyle(color: Color(0xFFB45309))),
-                        ]),
+                        ])),
                     ]),
                   ),
                 ),
@@ -440,11 +443,11 @@ class _Big extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         width: double.infinity,
         height: height,
-        child: FilledButton(
+        child: Press(enabled: onTap != null, child: FilledButton(
           style: FilledButton.styleFrom(backgroundColor: fill, foregroundColor: text, disabledBackgroundColor: fill.withValues(alpha: .6), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
           onPressed: onTap,
           child: loading ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: text)) : Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        ),
+        )),
       );
 }
 
@@ -454,7 +457,7 @@ class WaitingOrdersBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
         valueListenable: OrderAlerts.waiting,
-        builder: (_, rows, _) => rows.isEmpty
+        builder: (_, rows, _) => AnimatedSize(duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: rows.isEmpty
             ? const SizedBox.shrink()
             : Material(
                 color: const Color(0xFF064E3B),
@@ -463,13 +466,13 @@ class WaitingOrdersBar extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                     child: Row(children: [
-                      const Icon(Icons.notifications_active, color: Color(0xFFFBBF24), size: 22),
+                      Bump(value: rows.length, swing: true, child: const Icon(Icons.notifications_active, color: Color(0xFFFBBF24), size: 22)),
                       const SizedBox(width: 10),
                       Expanded(child: Text(rows.length == 1 ? t('طلب واحد ينتظر ردك') : t('{n} طلبات تنتظر ردك', {'n': rows.length}), style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700))),
                       Text(t('عرض'), style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 15, fontWeight: FontWeight.w800)),
                     ]),
                   ),
                 ),
-              ),
+              )),
       );
 }

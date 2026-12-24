@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth.dart';
 import '../core.dart';
+import '../motion.dart';
 import '../ui.dart';
 import 'order_detail.dart';
 
@@ -14,6 +15,7 @@ class OrdersTab extends StatefulWidget {
 class _OrdersTabState extends PollState<OrdersTab> {
   String filter = '';
   List<J>? items;
+  final seen = <Object>{};
   Map counts = {};
 
   @override
@@ -49,13 +51,14 @@ class _OrdersTabState extends PollState<OrdersTab> {
             setState(() {
               filter = v;
               items = null;
+              seen.clear();
             });
             load();
           },
         ),
-        if (items == null || items!.isEmpty) Empty(items == null ? t('جاري التحميل…') : t('لا توجد طلبات.')),
-        for (final o in items ?? <J>[])
-          InkWell(
+        if (items == null) const Skeleton() else if (items!.isEmpty) Empty(t('لا توجد طلبات.')),
+        for (final (i, o) in (items ?? <J>[]).indexed)
+          Appear(key: ValueKey(o['id']), index: i, seen: seen, id: o['id'] as Object, child: InkWell(
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => OrderScreen(id: o['id'] as int))),
             child: Container(
               color: C.card,
@@ -85,7 +88,7 @@ class _OrdersTabState extends PollState<OrdersTab> {
                 ]),
               ]),
             ),
-          ),
+          )),
       ]),
     );
   }
