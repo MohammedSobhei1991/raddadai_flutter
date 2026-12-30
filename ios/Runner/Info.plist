@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Raddad - Restaurant</string>
+	<string>Raddad</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>

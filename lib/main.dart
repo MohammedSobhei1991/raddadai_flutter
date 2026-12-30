@@ -24,7 +24,7 @@ class RaddadApp extends StatelessWidget {
         builder: (context, _) => MaterialApp(
           navigatorKey: navigatorKey,
           debugShowCheckedModeBanner: false,
-          title: 'رداد - المطعم',
+          title: 'Raddad',
           locale: Locale(l10n.locale),
           supportedLocales: const [Locale('ar'), Locale('tr'), Locale('en')],
           localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
