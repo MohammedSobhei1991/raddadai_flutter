@@ -62,6 +62,29 @@ class _OrderScreenState extends PollState<OrderScreen> {
     });
   }
 
+  // الفروع لتحويل طلب لم يُقبل بعد؛ موظف الفرع لا يحوّل
+  List<J>? branches;
+  bool transferring = false;
+
+  Future<void> loadBranches() async {
+    try {
+      final res = await api('/branches');
+      safeSet(() => branches = res['own_branch'] == null ? (res['data'] as List).cast<J>() : <J>[]);
+    } catch (_) {}
+  }
+
+  Widget branchCard(J o) {
+    final current = o['branch'] as J;
+    if (branches == null) loadBranches();
+    final others = [for (final b in branches ?? <J>[]) if (b['id'] != current['id']) b];
+    return CardBox(gap: 10, children: [
+      Text('🏬 ${current['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+      if (o['status'] == 'pending')
+        for (final b in others)
+          Btn(t('تحويل إلى {branch}', {'branch': '${b['name']}'}), transferring ? null : () => call('/orders/${widget.id}/branch', {'branch_id': b['id']}, (v) => safeSet(() => transferring = v)), outline: true),
+    ]);
+  }
+
   // المندوبون لقائمة الإسناد؛ اختيار لم يُحفظ لا يضيع مع التحديث الدوري
   List<J>? drivers;
   int? driverChoice, savedDriver;
@@ -280,6 +303,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
           if (o['conversation_id'] != null)
             Btn(t('فتح المحادثة'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationScreen(id: o['conversation_id'] as int))), outline: true),
         ]),
+        if (o['branch'] != null) ...[const SizedBox(height: 14), branchCard(o)],
         if (canAssign || o['driver'] != null) ...[const SizedBox(height: 14), driverCard(o)],
         const SizedBox(height: 14),
         paymentCard(o, cur),

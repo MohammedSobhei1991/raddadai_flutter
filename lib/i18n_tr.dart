@@ -1,5 +1,7 @@
 // ترجمة تركية مولَّدة من mobile/src/lib/i18n/tr.ts
 const Map<String, String> trStrings = {
+  'كل الفروع': 'Tüm şubeler',
+  'تحويل إلى {branch}': '{branch} şubesine aktar',
   'العربية': 'Arapça',
   'تسجيل الخروج': 'Çıkış Yap',
   'لن تصلك إشعارات على هذا الجهاز بعد الخروج.': 'Çıkış yaptıktan sonra bu cihaza bildirim gelmeyecek.',

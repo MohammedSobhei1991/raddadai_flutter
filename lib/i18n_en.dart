@@ -1,5 +1,7 @@
 // English translations (Arabic text is the key, as in i18n_tr.dart)
 const Map<String, String> enStrings = {
+  'كل الفروع': 'All branches',
+  'تحويل إلى {branch}': 'Transfer to {branch}',
   'العربية': 'Arabic',
   'تسجيل الخروج': 'Log out',
   'لن تصلك إشعارات على هذا الجهاز بعد الخروج.': 'You will no longer receive notifications on this device after logging out.',

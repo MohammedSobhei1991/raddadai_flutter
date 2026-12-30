@@ -17,13 +17,25 @@ class _OrdersTabState extends PollState<OrdersTab> {
   List<J>? items;
   final seen = <Object>{};
   Map counts = {};
+  // فروع المتجر: فارغة لمتجر بلا فروع أو لموظف مربوط بفرع
+  List<J> branches = [];
+  int branch = 0;
+  bool askedBranches = false;
 
   @override
   Duration get every => const Duration(seconds: 10);
 
   @override
   Future<void> load() async {
-    final r = await api('/orders${filter.isEmpty ? '' : '?status=$filter'}');
+    if (!askedBranches) {
+      try {
+        final b = await api('/branches');
+        askedBranches = true;
+        if (b['own_branch'] == null) safeSet(() => branches = (b['data'] as List).cast<J>());
+      } catch (_) {}
+    }
+    final query = [if (filter.isNotEmpty) 'status=$filter', if (branch != 0) 'branch=$branch'].join('&');
+    final r = await api('/orders${query.isEmpty ? '' : '?$query'}');
     safeSet(() {
       items = ((r['data'] as List?) ?? []).cast<J>();
       counts = (r['counts'] as Map?) ?? {};
@@ -56,6 +68,19 @@ class _OrdersTabState extends PollState<OrdersTab> {
             load();
           },
         ),
+        if (branches.length > 1)
+          Chips<int>(
+            options: [(0, t('كل الفروع')), for (final b in branches) (b['id'] as int, '🏬 ${b['name']}')],
+            value: branch,
+            onChange: (v) {
+              setState(() {
+                branch = v;
+                items = null;
+                seen.clear();
+              });
+              load();
+            },
+          ),
         if (items == null) const Skeleton() else if (items!.isEmpty) Empty(t('لا توجد طلبات.')),
         for (final (i, o) in (items ?? <J>[]).indexed)
           Appear(key: ValueKey(o['id']), index: i, seen: seen, id: o['id'] as Object, child: InkWell(
@@ -74,6 +99,7 @@ class _OrdersTabState extends PollState<OrdersTab> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: C.muted, fontSize: 13),
                     ),
+                    if (o['branch'] != null) Text('🏬 ${(o['branch'] as J)['name']}', style: const TextStyle(color: C.muted, fontSize: 12)),
                   ]),
                 ),
                 const SizedBox(width: 12),
