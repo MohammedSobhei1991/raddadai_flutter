@@ -339,6 +339,8 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
         Text(t('قُبل تلقائياً'), style: const TextStyle(color: C.primaryDark, fontWeight: FontWeight.w700))
       else if (online)
         Text(t('💳 بانتظار الدفع الإلكتروني، ثم يمكنك قبوله.'), style: const TextStyle(color: Color(0xFFB45309)))
+      else if (o['awaiting_payment_check'] == true)
+        Text(t('🧾 يظهر زر القبول بعد أن تؤكد وصول الدفعة من قسم الدفع.'), style: const TextStyle(color: Color(0xFFB45309)))
       else
         _Big(t('قبول'), accepting == null ? () => accept(id) : null, fill: const Color(0xFFFBBF24), text: const Color(0xFF1C1917), loading: accepting == id, height: 46),
     ]);
@@ -412,6 +414,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
                           for (final it in items) Text('${it['quantity']} × ${it['name']}', style: const TextStyle(fontSize: 16)),
                           if ('${o['notes'] ?? ''}'.isNotEmpty) Text(t('ملاحظات: {notes}', {'notes': '${o['notes']}'}), style: const TextStyle(color: C.muted)),
                           if (!pending) Text(t('قُبل تلقائياً'), style: const TextStyle(color: C.primaryDark, fontWeight: FontWeight.w700)),
+                          if (pending && o['awaiting_payment_check'] == true) Text(t('🧾 يظهر زر القبول بعد أن تؤكد وصول الدفعة من قسم الدفع.'), style: const TextStyle(color: Color(0xFFB45309))),
                           if (pending && online) Text(t('💳 بانتظار الدفع الإلكتروني، ثم يمكنك قبوله.'), style: const TextStyle(color: Color(0xFFB45309))),
                         ])),
                     ]),
@@ -419,7 +422,7 @@ class _OrderAlertScreenState extends PollState<OrderAlertScreen> with WidgetsBin
                 ),
               ),
               const SizedBox(height: 12),
-              if (pending && !online) ...[
+              if (pending && !online && o?['awaiting_payment_check'] != true) ...[
                 _Big(t('قبول الطلب'), accepting != null || id == null ? null : () => accept(id), fill: const Color(0xFFFBBF24), text: const Color(0xFF1C1917), loading: accepting != null),
                 const SizedBox(height: 10),
               ],

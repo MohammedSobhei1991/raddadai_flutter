@@ -144,6 +144,7 @@ const Map<String, String> enStrings = {
   'رفض الإلغاء': 'Decline cancellation',
   'تحديث الحالة': 'Update status',
   'قبول': 'Accept',
+  '🧾 يظهر زر القبول بعد أن تؤكد وصول الدفعة من قسم الدفع.': '🧾 The Accept button appears after you confirm the payment has arrived in the Payment section.',
   '💳 بانتظار الدفع الإلكتروني: يصبح القبول متاحاً بعد أن يدفع العميل عبر لحظة.': '💳 Awaiting online payment: accepting becomes available once the customer pays via Lahza.',
   'سبب الرفض (اختياري، يصل للعميل)': 'Rejection reason (optional, sent to the customer)',
   'تم التسليم': 'Handed over',

@@ -325,10 +325,13 @@ class _OrderScreenState extends PollState<OrderScreen> {
           Text(t('تحديث الحالة'), style: const TextStyle(fontWeight: FontWeight.w700)),
           if (status == 'pending') ...[
             Row(children: [
-              Expanded(child: Btn(t('قبول'), saving != null || o['awaiting_online_payment'] == true ? null : () => update('accepted'), color: const Color(0xFF0284C7), loading: saving == 'accepted')),
-              const SizedBox(width: 8),
+              if (o['awaiting_payment_check'] != true) ...[
+                Expanded(child: Btn(t('قبول'), saving != null || o['awaiting_online_payment'] == true ? null : () => update('accepted'), color: const Color(0xFF0284C7), loading: saving == 'accepted')),
+                const SizedBox(width: 8),
+              ],
               Expanded(child: Btn(t('رفض'), saving != null ? null : () => update('rejected'), color: C.danger, loading: saving == 'rejected')),
             ]),
+            if (o['awaiting_payment_check'] == true) Text(t('🧾 يظهر زر القبول بعد أن تؤكد وصول الدفعة من قسم الدفع.'), style: const TextStyle(color: Color(0xFFB45309))),
             if (o['awaiting_online_payment'] == true) Text(t('💳 بانتظار الدفع الإلكتروني: يصبح القبول متاحاً بعد أن يدفع العميل عبر لحظة.'), style: const TextStyle(color: Color(0xFFB45309))),
             DropdownButtonFormField<String>(
               value: reasonChoice,

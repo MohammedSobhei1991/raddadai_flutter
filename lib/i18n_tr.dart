@@ -144,6 +144,7 @@ const Map<String, String> trStrings = {
   'رفض الإلغاء': 'İptali Reddet',
   'تحديث الحالة': 'Durumu Güncelle',
   'قبول': 'Kabul et',
+  '🧾 يظهر زر القبول بعد أن تؤكد وصول الدفعة من قسم الدفع.': '🧾 Kabul düğmesi, Ödeme bölümünden paranın geldiğini onayladıktan sonra görünür.',
   '💳 بانتظار الدفع الإلكتروني: يصبح القبول متاحاً بعد أن يدفع العميل عبر لحظة.': '💳 Online ödeme bekleniyor: müşteri Lahza ile ödedikten sonra kabul edebilirsiniz.',
   'سبب الرفض (اختياري، يصل للعميل)': 'Ret nedeni (isteğe bağlı, müşteriye iletilir)',
   'تم التسليم': 'Teslim edildi',
