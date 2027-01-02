@@ -32,7 +32,6 @@ class _OrderScreenState extends PollState<OrderScreen> {
   Future<void> load() async {
     final r = await api('/orders/${widget.id}');
     safeSet(() => order = r['data'] as J);
-    syncDriver();
     loadProof();
     if (reasonOptions.isEmpty && (r['data'] as J)['status'] == 'pending') loadReasons();
   }
@@ -85,88 +84,22 @@ class _OrderScreenState extends PollState<OrderScreen> {
     ]);
   }
 
-  // المندوبون لقائمة الإسناد؛ اختيار لم يُحفظ لا يضيع مع التحديث الدوري
-  List<J>? drivers;
-  int? driverChoice, savedDriver;
-  bool assigning = false, copied = false;
-
-  bool get canAssign => order?.containsKey('can_send_out') == true && order?['fulfillment'] == 'delivery' && ['pending', 'accepted'].contains(order?['status']) && !held;
-
-  void syncDriver() {
-    final id = (order?['driver'] as J?)?['id'] as int?;
-    if (id != savedDriver) safeSet(() => driverChoice = savedDriver = id);
-    if (drivers == null && canAssign) loadDrivers();
-  }
-
-  Future<void> loadDrivers() async {
-    try {
-      final res = await api('/drivers');
-      safeSet(() => drivers = (res['data'] as List).cast<J>());
-    } catch (_) {}
-  }
-
-  Future<void> copyLink(String url) async {
-    await Clipboard.setData(ClipboardData(text: url));
-    safeSet(() => copied = true);
-    await Future<void>.delayed(const Duration(seconds: 2));
-    safeSet(() => copied = false);
-  }
-
+  // سائق شركة التوصيل: تسنده الشركة، والمتجر يراه ليتواصل معه
   Widget driverCard(J o) {
-    final d = o['driver'] as J?, link = o['driver_link'] as J?;
-    // مندوب أُوقف بعد إسناده يبقى ظاهراً في القائمة
-    final options = [...?drivers, if (d != null && !(drivers ?? []).any((x) => x['id'] == d['id'])) d];
+    final d = o['driver'] as J?;
     return CardBox(gap: 10, children: [
       Text(t('🛵 مندوب التوصيل'), style: const TextStyle(fontWeight: FontWeight.w700)),
-      if (!canAssign)
-        Text(d == null ? '—' : '${d['name']} · ${ltr('${d['phone']}')}')
-      else if (drivers == null && d == null)
-        Text(t('جارٍ التحميل…'), style: const TextStyle(color: C.muted))
-      else if (options.isEmpty)
-        Text(t('لا يوجد مندوبون. أضفهم من لوحة المتجر على الموقع.'), style: const TextStyle(color: C.muted))
-      else ...[
-        DropdownButtonFormField<int?>(
-          value: driverChoice,
-          isExpanded: true,
-          decoration: inputDeco(),
-          items: [
-            DropdownMenuItem(value: null, child: Text(t('بلا مندوب'), style: const TextStyle(color: C.muted))),
-            for (final x in options) DropdownMenuItem(value: x['id'] as int, child: Text('${x['name']} · ${ltr('${x['phone']}')}', overflow: TextOverflow.ellipsis)),
-          ],
-          onChanged: (v) => setState(() => driverChoice = v),
-        ),
-        if (driverChoice != savedDriver || d == null)
-          Btn(t('حفظ الإسناد'), assigning || driverChoice == savedDriver ? null : () => call('/orders/${widget.id}/driver', {'driver_id': driverChoice}, (b) => safeSet(() => assigning = b)), loading: assigning)
-        else if (link != null) ...[
-          Text(t('أرسل الرابط للمندوب: يرى العنوان والمبلغ، ويسجّل خروجه وتسليمه بنفسه.'), style: const TextStyle(color: C.muted, fontSize: 13)),
-          if (link['whatsapp'] != null) Btn(t('إرسال الرابط على واتساب'), () => openLink('${link['whatsapp']}', t('تعذر فتح واتساب.'))),
-          Btn(copied ? t('تم النسخ ✓') : t('نسخ رابط المندوب'), () => copyLink('${link['url']}'), outline: true),
-        ],
-      ],
+      if (d != null) Text('${d['name']} · ${ltr('${d['phone']}')}'),
       if (o['out_for_delivery_at'] != null) Text(t('خرج للتوصيل في {time}', {'time': dateTime(o['out_for_delivery_at'])}), style: const TextStyle(color: C.muted, fontSize: 13)),
     ]);
   }
 
-  // شركة التوصيل: المتجر يحوّل الطلب إليها وهي تسند سائقها. اختيار لم يُرسل لا يضيع مع التحديث الدوري
-  int? companyChoice;
-  bool movingCompany = false;
-
+  // شركة التوصيل: رداد يختارها وحده. المتجر يعيد البحث فقط إن لم تتوفر شركة
+  bool searching = false;
   J? get delivery => order?['delivery_company'] as J?;
-  bool get held => delivery?['held'] == true;
-
-  void sendToCompany(int? id) {
-    run() => call('/orders/${widget.id}/delivery-company', {'company_id': id}, (b) => safeSet(() => movingCompany = b));
-    if (id == null) {
-      confirmAction(context, t('سحب الطلب من شركة التوصيل؟'), t('يعود الطلب إليك لتسنده لمندوبك أو لشركة أخرى.'), t('سحب الطلب'), run, destructive: true);
-    } else {
-      run();
-    }
-  }
 
   Widget companyCard(J d, String cur) {
-    final job = d['job'] as J?, companies = ((d['companies'] as List?) ?? []).cast<J>();
-    String fee(Object? v) => v == null ? t('غير مسعّرة') : money(n(v), cur);
-    final choice = companies.any((c) => c['id'] == companyChoice) ? companyChoice : null;
+    final job = d['job'] as J?;
     final (label, color) = switch ('${job?['status']}') {
       'requested' => (t('بانتظار قبول الشركة'), const Color(0xFFB45309)),
       'accepted' => (t('قبلت الشركة'), C.primaryDark),
@@ -180,22 +113,15 @@ class _OrderScreenState extends PollState<OrderScreen> {
           const SizedBox(width: 8),
           Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13)),
         ]),
-        if (job['status'] != 'rejected')
-          Text(t('أجرة الشركة: {fee}', {'fee': job['fee'] == null ? t('تحددها الشركة عند القبول') : money(n(job['fee']), cur)}), style: const TextStyle(color: C.muted, fontSize: 13))
-        else if ('${job['reason'] ?? ''}'.isNotEmpty)
-          Text(t('السبب: {reason}', {'reason': '${job['reason']}'}), style: const TextStyle(color: C.muted, fontSize: 13)),
+        if (job['status'] == 'rejected') ...[
+          if ('${job['reason'] ?? ''}'.isNotEmpty) Text(t('السبب: {reason}', {'reason': '${job['reason']}'}), style: const TextStyle(color: C.muted, fontSize: 13)),
+        ] else if (job['fee'] != null)
+          Text(t('أجرة الشركة: {fee}', {'fee': money(n(job['fee']), cur)}), style: const TextStyle(color: C.muted, fontSize: 13)),
       ],
-      if (companies.isNotEmpty) ...[
-        DropdownButtonFormField<int?>(
-          value: choice,
-          isExpanded: true,
-          decoration: inputDeco(hint: t('اختر شركة التوصيل')),
-          items: [for (final c in companies) DropdownMenuItem(value: c['id'] as int, child: Text('${c['name']} · ${fee(c['fee'])}', overflow: TextOverflow.ellipsis))],
-          onChanged: (v) => setState(() => companyChoice = v),
-        ),
-        Btn(t('تحويل الطلب للشركة'), movingCompany || choice == null ? null : () => sendToCompany(choice), loading: movingCompany),
+      if (d['can_retry'] == true) ...[
+        Text(t('لا توجد شركة توصيل لهذا الطلب الآن. ابحث من جديد، أو وصّله بنفسك وسجّل خروجه.'), style: const TextStyle(color: C.muted, fontSize: 13)),
+        Btn(t('البحث عن شركة توصيل'), searching ? null : () => call('/orders/${widget.id}/delivery-company', {}, (b) => safeSet(() => searching = b), method: 'POST'), loading: searching),
       ],
-      if (d['can_withdraw'] == true) Btn(t('سحب الطلب من الشركة'), movingCompany ? null : () => sendToCompany(null), loading: movingCompany, outline: true),
     ]);
   }
 
@@ -207,12 +133,11 @@ class _OrderScreenState extends PollState<OrderScreen> {
     } catch (_) {}
   }
 
-  Future<void> call(String path, Object body, void Function(bool) busy) async {
+  Future<void> call(String path, Object body, void Function(bool) busy, {String method = 'PATCH'}) async {
     busy(true);
     try {
-      final r = await api(path, method: 'PATCH', body: body);
+      final r = await api(path, method: method, body: body);
       safeSet(() => order = r['data'] as J);
-      syncDriver();
       if (mounted) success(context, r['message'] as String?);
     } on ApiError catch (e) {
       if (mounted) notify(context, t('خطأ'), e.message);
@@ -357,7 +282,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
         ]),
         if (o['branch'] != null) ...[const SizedBox(height: 14), branchCard(o)],
         if (delivery != null) ...[const SizedBox(height: 14), companyCard(delivery!, cur)],
-        if (canAssign || o['driver'] != null) ...[const SizedBox(height: 14), driverCard(o)],
+        if (o['driver'] != null || o['out_for_delivery_at'] != null) ...[const SizedBox(height: 14), driverCard(o)],
         const SizedBox(height: 14),
         paymentCard(o, cur),
         if (o['cancel_requested'] == true) ...[

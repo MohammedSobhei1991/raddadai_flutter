@@ -39,16 +39,8 @@ final client = MockClient((r) async {
   final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as J;
   if (r.method != 'GET') sent.add((path, body));
   if (path.startsWith('/rejection-reasons')) return reply({'custom': true, 'max': 30, 'reasons': reasons});
-  if (path == '/drivers') return reply({'data': [{'id': 3, 'name': 'أحمد السائق', 'phone': '0599123456'}, {'id': 4, 'name': 'خالد', 'phone': '0599222333'}]});
-  if (path.endsWith('/driver')) {
-    final id = body['driver_id'];
-    order = {...order, 'can_send_out': true, 'out_for_delivery_at': null, 'driver': id == null ? null : {'id': id, 'name': 'أحمد السائق', 'phone': '0599123456'}, 'driver_link': id == null ? null : {'url': 'https://raddadai.com/d/abc', 'whatsapp': 'https://wa.me/970599123456?text=x'}};
-  }
   if (path.endsWith('/delivery-company')) {
-    final id = body['company_id'];
-    order = {...order, 'can_send_out': id == null, 'driver': null, 'delivery_company': id == null
-        ? {'companies': companies, 'job': null, 'held': false, 'can_withdraw': false}
-        : {'companies': [], 'held': true, 'can_withdraw': true, 'job': {'status': 'requested', 'fee': 7, 'reason': null, 'company': {'name': 'سريع', 'phone': '0599888777'}}}};
+    order = {...order, 'can_send_out': false, 'delivery_company': {'held': true, 'can_retry': false, 'job': {'status': 'requested', 'fee': 7, 'reason': null, 'company': {'name': 'سريع', 'phone': '0599888777'}}}};
   }
   if (path.endsWith('/out')) order = {...order, 'can_send_out': false, 'out_for_delivery_at': '2026-12-23T10:00:00Z'};
   if (path == '/orders') return reply({'data': [order], 'counts': {}});
@@ -190,82 +182,47 @@ void main() {
     expect(sent.single.$2['rejection_reason'], reasons[1]['text']);
   });
 
-  for (final lang in ['ar', 'tr']) {
-    screenTest('إسناد المندوب وإرسال رابطه ثم الخروج للتوصيل ($lang)', (tester) async {
-      String? opened, copied;
-      final messenger = tester.binding.defaultBinaryMessenger;
-      UrlLauncherPlatform.instance = FakeLauncher((u) => opened = u);
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
-        if (c.method == 'Clipboard.setData') copied = (c.arguments as Map)['text'] as String;
-        return null;
-      });
-      order = baseOrder({'payment_method': 'cash', 'payment_status': 'unpaid', 'can_confirm_payment': false, 'can_send_out': true, 'out_for_delivery_at': null, 'driver': null, 'driver_link': null});
-      await show(tester, const OrderScreen(id: 7), lang: lang);
-      expect(find.text(t('إرسال الرابط على واتساب')), findsNothing);
-      await tester.tap(find.byType(DropdownButtonFormField<int?>));
-      await settle(tester);
-      await tester.tap(find.textContaining('أحمد السائق').last);
-      await settle(tester);
-      await tapText(tester, t('حفظ الإسناد'));
-      expect(sent.single.$1, '/orders/7/driver');
-      expect(sent.single.$2, {'driver_id': 3});
-      await tapText(tester, MaterialLocalizations.of(tester.element(find.byType(AlertDialog))).okButtonLabel);
-      await shot(tester, 'driver_$lang');
-      await tapText(tester, t('إرسال الرابط على واتساب'));
-      expect(opened, startsWith('https://wa.me/970599123456'));
-      await tapText(tester, t('نسخ رابط المندوب'));
-      expect(copied, 'https://raddadai.com/d/abc');
-      await tester.pump(const Duration(seconds: 3));
-      await tapText(tester, t('خرج للتوصيل'));
-      expect(sent.last.$1, '/orders/7/out');
-      expect(find.text(t('في الطريق')), findsOneWidget);
-      expect(find.text(t('خرج للتوصيل')), findsNothing);
-    });
-  }
-
+  const company = {'name': 'سريع', 'phone': '0599888777'};
   for (final lang in ['ar', 'tr', 'en']) {
-    screenTest('تحويل الطلب لشركة توصيل وسحبه ($lang)', (tester) async {
-      order = baseOrder({'can_send_out': true, 'driver': null, 'delivery_zone': 'الرمال', 'delivery_company': {'companies': companies, 'job': null, 'held': false, 'can_withdraw': false}});
+    screenTest('لا شركة للطلب: إعادة البحث، ولا اختيار شركة أو مندوب ($lang)', (tester) async {
+      order = baseOrder({'can_send_out': true, 'driver': null, 'out_for_delivery_at': null, 'delivery_zone': 'الرمال', 'delivery_company': {'job': {'status': 'rejected', 'fee': 7, 'reason': 'لا سائق متاح', 'company': company}, 'held': false, 'can_retry': true}});
       await show(tester, const OrderScreen(id: 7), lang: lang);
-      expect(find.text(t('🛵 مندوب التوصيل')), findsOneWidget);
-      await tapText(tester, t('تحويل الطلب للشركة'));
-      expect(sent, isEmpty);
-      await tester.tap(find.text(t('اختر شركة التوصيل')));
-      await settle(tester);
-      expect(find.textContaining(t('غير مسعّرة')), findsWidgets);
-      await tester.tap(find.textContaining('سريع').last);
-      await settle(tester);
-      await shot(tester, 'company_pick_$lang');
-      await tapText(tester, t('تحويل الطلب للشركة'));
+      expect(find.text(t('اعتذرت الشركة')), findsOneWidget);
+      expect(find.textContaining('لا سائق متاح'), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<int?>), findsNothing);
+      expect(find.text(t('🛵 مندوب التوصيل')), findsNothing);
+      await shot(tester, 'company_retry_$lang');
+      await tapText(tester, t('البحث عن شركة توصيل'));
       expect(sent.single.$1, '/orders/7/delivery-company');
-      expect(sent.single.$2, {'company_id': 5});
       await tapText(tester, MaterialLocalizations.of(tester.element(find.byType(AlertDialog))).okButtonLabel);
       await shot(tester, 'company_held_$lang');
       expect(find.text(t('بانتظار قبول الشركة')), findsOneWidget);
-      expect(find.text(t('🛵 مندوب التوصيل')), findsNothing);
+      expect(find.text(t('البحث عن شركة توصيل')), findsNothing);
       expect(find.text(t('خرج للتوصيل')), findsNothing);
-      await tapText(tester, t('سحب الطلب من الشركة'));
-      await tapText(tester, t('سحب الطلب'));
-      expect(sent.last.$2, {'company_id': null});
     });
   }
 
-  screenTest('اعتذار الشركة يظهر بسببه ويمكن التحويل لغيرها', (tester) async {
-    order = baseOrder({'can_send_out': true, 'driver': null, 'delivery_company': {'companies': companies, 'held': false, 'can_withdraw': false, 'job': {'status': 'rejected', 'fee': 7, 'reason': 'لا سائق متاح', 'company': {'name': 'سريع', 'phone': '0599888777'}}}});
+  screenTest('سائق الشركة يظهر باسمه ورقمه', (tester) async {
+    order = baseOrder({'can_send_out': false, 'driver': {'id': 3, 'name': 'أحمد السائق', 'phone': '0599123456'}, 'delivery_company': {'held': true, 'can_retry': false, 'job': {'status': 'accepted', 'fee': 7, 'reason': null, 'company': company}}});
     await show(tester, const OrderScreen(id: 7));
-    expect(find.text('اعتذرت الشركة'), findsOneWidget);
-    expect(find.text('السبب: لا سائق متاح'), findsOneWidget);
-    expect(find.text('تحويل الطلب للشركة'), findsOneWidget);
-    expect(find.text('🛵 مندوب التوصيل'), findsOneWidget);
+    expect(find.textContaining('أحمد السائق'), findsOneWidget);
+    expect(find.text('قبلت الشركة'), findsOneWidget);
   });
 
-  screenTest('لا إسناد للاستلام ولا مع خادم قديم', (tester) async {
+  screenTest('بلا شركة: المتجر يسجّل الخروج بنفسه', (tester) async {
+    order = baseOrder({'payment_method': 'cash', 'payment_status': 'unpaid', 'can_confirm_payment': false, 'can_send_out': true, 'out_for_delivery_at': null, 'driver': null, 'delivery_company': {'job': null, 'held': false, 'can_retry': true}});
+    await show(tester, const OrderScreen(id: 7));
+    await tapText(tester, 'خرج للتوصيل');
+    expect(sent.single.$1, '/orders/7/out');
+  });
+
+  screenTest('لا بطاقة توصيل للاستلام ولا مع خادم قديم', (tester) async {
     order = baseOrder({'fulfillment': 'pickup', 'can_send_out': false, 'driver': null});
     await show(tester, const OrderScreen(id: 7));
-    expect(find.text('🛵 مندوب التوصيل'), findsNothing);
+    expect(find.text('🚚 شركة التوصيل'), findsNothing);
     order = baseOrder();
     await show(tester, const OrderScreen(key: ValueKey('old'), id: 7));
-    expect(find.text('🛵 مندوب التوصيل'), findsNothing);
+    expect(find.text('🚚 شركة التوصيل'), findsNothing);
   });
 
   test('كل نصوص التطبيق مترجمة للتركية والإنجليزية', () {
