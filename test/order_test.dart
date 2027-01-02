@@ -21,6 +21,7 @@ import 'package:raddad_merchant/screens/orders.dart';
 final sent = <(String, Map<String, dynamic>)>[];
 late J order;
 late List<J> reasons;
+const companies = [{'id': 5, 'name': 'سريع', 'fee': 7}, {'id': 6, 'name': 'البرق', 'fee': null}];
 final receipt = File('assets/logo.png').readAsBytesSync();
 
 J baseOrder([J over = const {}]) => {
@@ -42,6 +43,12 @@ final client = MockClient((r) async {
   if (path.endsWith('/driver')) {
     final id = body['driver_id'];
     order = {...order, 'can_send_out': true, 'out_for_delivery_at': null, 'driver': id == null ? null : {'id': id, 'name': 'أحمد السائق', 'phone': '0599123456'}, 'driver_link': id == null ? null : {'url': 'https://raddadai.com/d/abc', 'whatsapp': 'https://wa.me/970599123456?text=x'}};
+  }
+  if (path.endsWith('/delivery-company')) {
+    final id = body['company_id'];
+    order = {...order, 'can_send_out': id == null, 'driver': null, 'delivery_company': id == null
+        ? {'companies': companies, 'job': null, 'held': false, 'can_withdraw': false}
+        : {'companies': [], 'held': true, 'can_withdraw': true, 'job': {'status': 'requested', 'fee': 7, 'reason': null, 'company': {'name': 'سريع', 'phone': '0599888777'}}}};
   }
   if (path.endsWith('/out')) order = {...order, 'can_send_out': false, 'out_for_delivery_at': '2026-12-23T10:00:00Z'};
   if (path == '/orders') return reply({'data': [order], 'counts': {}});
@@ -215,6 +222,42 @@ void main() {
       expect(find.text(t('خرج للتوصيل')), findsNothing);
     });
   }
+
+  for (final lang in ['ar', 'tr', 'en']) {
+    screenTest('تحويل الطلب لشركة توصيل وسحبه ($lang)', (tester) async {
+      order = baseOrder({'can_send_out': true, 'driver': null, 'delivery_zone': 'الرمال', 'delivery_company': {'companies': companies, 'job': null, 'held': false, 'can_withdraw': false}});
+      await show(tester, const OrderScreen(id: 7), lang: lang);
+      expect(find.text(t('🛵 مندوب التوصيل')), findsOneWidget);
+      await tapText(tester, t('تحويل الطلب للشركة'));
+      expect(sent, isEmpty);
+      await tester.tap(find.text(t('اختر شركة التوصيل')));
+      await settle(tester);
+      expect(find.textContaining(t('غير مسعّرة')), findsWidgets);
+      await tester.tap(find.textContaining('سريع').last);
+      await settle(tester);
+      await shot(tester, 'company_pick_$lang');
+      await tapText(tester, t('تحويل الطلب للشركة'));
+      expect(sent.single.$1, '/orders/7/delivery-company');
+      expect(sent.single.$2, {'company_id': 5});
+      await tapText(tester, MaterialLocalizations.of(tester.element(find.byType(AlertDialog))).okButtonLabel);
+      await shot(tester, 'company_held_$lang');
+      expect(find.text(t('بانتظار قبول الشركة')), findsOneWidget);
+      expect(find.text(t('🛵 مندوب التوصيل')), findsNothing);
+      expect(find.text(t('خرج للتوصيل')), findsNothing);
+      await tapText(tester, t('سحب الطلب من الشركة'));
+      await tapText(tester, t('سحب الطلب'));
+      expect(sent.last.$2, {'company_id': null});
+    });
+  }
+
+  screenTest('اعتذار الشركة يظهر بسببه ويمكن التحويل لغيرها', (tester) async {
+    order = baseOrder({'can_send_out': true, 'driver': null, 'delivery_company': {'companies': companies, 'held': false, 'can_withdraw': false, 'job': {'status': 'rejected', 'fee': 7, 'reason': 'لا سائق متاح', 'company': {'name': 'سريع', 'phone': '0599888777'}}}});
+    await show(tester, const OrderScreen(id: 7));
+    expect(find.text('اعتذرت الشركة'), findsOneWidget);
+    expect(find.text('السبب: لا سائق متاح'), findsOneWidget);
+    expect(find.text('تحويل الطلب للشركة'), findsOneWidget);
+    expect(find.text('🛵 مندوب التوصيل'), findsOneWidget);
+  });
 
   screenTest('لا إسناد للاستلام ولا مع خادم قديم', (tester) async {
     order = baseOrder({'fulfillment': 'pickup', 'can_send_out': false, 'driver': null});

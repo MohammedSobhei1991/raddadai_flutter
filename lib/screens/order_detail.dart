@@ -90,7 +90,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
   int? driverChoice, savedDriver;
   bool assigning = false, copied = false;
 
-  bool get canAssign => order?.containsKey('can_send_out') == true && order?['fulfillment'] == 'delivery' && ['pending', 'accepted'].contains(order?['status']);
+  bool get canAssign => order?.containsKey('can_send_out') == true && order?['fulfillment'] == 'delivery' && ['pending', 'accepted'].contains(order?['status']) && !held;
 
   void syncDriver() {
     final id = (order?['driver'] as J?)?['id'] as int?;
@@ -144,6 +144,58 @@ class _OrderScreenState extends PollState<OrderScreen> {
         ],
       ],
       if (o['out_for_delivery_at'] != null) Text(t('خرج للتوصيل في {time}', {'time': dateTime(o['out_for_delivery_at'])}), style: const TextStyle(color: C.muted, fontSize: 13)),
+    ]);
+  }
+
+  // شركة التوصيل: المتجر يحوّل الطلب إليها وهي تسند سائقها. اختيار لم يُرسل لا يضيع مع التحديث الدوري
+  int? companyChoice;
+  bool movingCompany = false;
+
+  J? get delivery => order?['delivery_company'] as J?;
+  bool get held => delivery?['held'] == true;
+
+  void sendToCompany(int? id) {
+    run() => call('/orders/${widget.id}/delivery-company', {'company_id': id}, (b) => safeSet(() => movingCompany = b));
+    if (id == null) {
+      confirmAction(context, t('سحب الطلب من شركة التوصيل؟'), t('يعود الطلب إليك لتسنده لمندوبك أو لشركة أخرى.'), t('سحب الطلب'), run, destructive: true);
+    } else {
+      run();
+    }
+  }
+
+  Widget companyCard(J d, String cur) {
+    final job = d['job'] as J?, companies = ((d['companies'] as List?) ?? []).cast<J>();
+    String fee(Object? v) => v == null ? t('غير مسعّرة') : money(n(v), cur);
+    final choice = companies.any((c) => c['id'] == companyChoice) ? companyChoice : null;
+    final (label, color) = switch ('${job?['status']}') {
+      'requested' => (t('بانتظار قبول الشركة'), const Color(0xFFB45309)),
+      'accepted' => (t('قبلت الشركة'), C.primaryDark),
+      _ => (t('اعتذرت الشركة'), C.danger),
+    };
+    return CardBox(gap: 10, children: [
+      Text(t('🚚 شركة التوصيل'), style: const TextStyle(fontWeight: FontWeight.w700)),
+      if (job != null) ...[
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Expanded(child: Text('${(job['company'] as J)['name']} · ${ltr('${(job['company'] as J)['phone']}')}')),
+          const SizedBox(width: 8),
+          Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13)),
+        ]),
+        if (job['status'] != 'rejected')
+          Text(t('أجرة الشركة: {fee}', {'fee': job['fee'] == null ? t('تحددها الشركة عند القبول') : money(n(job['fee']), cur)}), style: const TextStyle(color: C.muted, fontSize: 13))
+        else if ('${job['reason'] ?? ''}'.isNotEmpty)
+          Text(t('السبب: {reason}', {'reason': '${job['reason']}'}), style: const TextStyle(color: C.muted, fontSize: 13)),
+      ],
+      if (companies.isNotEmpty) ...[
+        DropdownButtonFormField<int?>(
+          value: choice,
+          isExpanded: true,
+          decoration: inputDeco(hint: t('اختر شركة التوصيل')),
+          items: [for (final c in companies) DropdownMenuItem(value: c['id'] as int, child: Text('${c['name']} · ${fee(c['fee'])}', overflow: TextOverflow.ellipsis))],
+          onChanged: (v) => setState(() => companyChoice = v),
+        ),
+        Btn(t('تحويل الطلب للشركة'), movingCompany || choice == null ? null : () => sendToCompany(choice), loading: movingCompany),
+      ],
+      if (d['can_withdraw'] == true) Btn(t('سحب الطلب من الشركة'), movingCompany ? null : () => sendToCompany(null), loading: movingCompany, outline: true),
     ]);
   }
 
@@ -304,6 +356,7 @@ class _OrderScreenState extends PollState<OrderScreen> {
             Btn(t('فتح المحادثة'), () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationScreen(id: o['conversation_id'] as int))), outline: true),
         ]),
         if (o['branch'] != null) ...[const SizedBox(height: 14), branchCard(o)],
+        if (delivery != null) ...[const SizedBox(height: 14), companyCard(delivery!, cur)],
         if (canAssign || o['driver'] != null) ...[const SizedBox(height: 14), driverCard(o)],
         const SizedBox(height: 14),
         paymentCard(o, cur),
